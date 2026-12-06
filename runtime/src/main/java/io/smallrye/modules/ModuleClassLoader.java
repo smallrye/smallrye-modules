@@ -849,8 +849,10 @@ public class ModuleClassLoader extends ClassLoader {
         }
         try {
             LoadedModule self = LoadedModule.forModule(linkState.module());
-            HashSet<LoadedModule> visited = new HashSet<>();
-            visited.add(self);
+            HashSet<LoadedModule> readVisited = new HashSet<>();
+            readVisited.add(self);
+            HashSet<LoadedModule> linkedVisited = new HashSet<>();
+            linkedVisited.add(self);
             // link immediate dependency packages
             HashMap<String, LoadedModule> modulesByPackage = new HashMap<>();
             for (LoadedDependency ld : linkState.loadedDependencies()) {
@@ -869,7 +871,7 @@ public class ModuleClassLoader extends ClassLoader {
                     }
                 }
                 boolean linked = dependency.isLinked();
-                linkTransitive(linkState, dependency.isRead(), linked, lm, modulesByPackage, visited);
+                linkTransitive(linkState, dependency.isRead(), linked, lm, modulesByPackage, readVisited, linkedVisited);
                 // link up special package accesses of dependency (only for immediate dependencies)
                 Module myModule = module();
                 for (Map.Entry<String, PackageAccess> entry : dependency.packageAccesses().entrySet()) {
@@ -940,11 +942,18 @@ public class ModuleClassLoader extends ClassLoader {
      * @param linked {@code true} to register the dependency as linked, otherwise {@code false}
      * @param loadedModule the loaded dependency module (must not be {@code null})
      * @param modulesByPackage the map being populated (must not be {@code null})
-     * @param visited the visited module set (must not be {@code null})
+     * @param readVisited the set of modules already visited with {@code read} set (must not be {@code null})
+     * @param linkedVisited the set of modules already visited with {@code linked} set (must not be {@code null})
      */
     private void linkTransitive(LinkState.Defined linkState, boolean read, boolean linked, LoadedModule loadedModule,
-            Map<String, LoadedModule> modulesByPackage, Set<LoadedModule> visited) {
-        if (visited.add(loadedModule)) {
+            Map<String, LoadedModule> modulesByPackage, Set<LoadedModule> readVisited, Set<LoadedModule> linkedVisited) {
+        // a module can be reached by several paths; only walk it again if this path adds reads or links
+        read = read && readVisited.add(loadedModule);
+        linked = linked && linkedVisited.add(loadedModule);
+        if (read || linked) {
+            if (read) {
+                linkState.addReads(loadedModule.module());
+            }
             if (loadedModule.classLoader() instanceof ModuleClassLoader mcl) {
                 if (linked) {
                     loadedModule.forEachExportedPackage(linkState.module(), pn -> {
@@ -955,11 +964,9 @@ public class ModuleClassLoader extends ClassLoader {
                     Dependency dependency = ld.dependency();
                     boolean subLinked = linked && dependency.isLinked();
                     boolean subRead = read && dependency.isRead();
-                    if (subRead) {
-                        linkState.addReads(loadedModule.module());
-                    }
                     if (dependency.isTransitive()) {
-                        linkTransitive(linkState, subRead, subLinked, ld.loadedModule(), modulesByPackage, visited);
+                        linkTransitive(linkState, subRead, subLinked, ld.loadedModule(), modulesByPackage, readVisited,
+                                linkedVisited);
                     }
                 }
             } else {
@@ -984,10 +991,7 @@ public class ModuleClassLoader extends ClassLoader {
                             }
                             Module subModule = optDep.get();
                             LoadedModule subLm = LoadedModule.forModule(subModule);
-                            if (read) {
-                                linkState.addReads(loadedModule.module());
-                            }
-                            linkTransitive(linkState, read, linked, subLm, modulesByPackage, visited);
+                            linkTransitive(linkState, read, linked, subLm, modulesByPackage, readVisited, linkedVisited);
                         }
                     }
                 }

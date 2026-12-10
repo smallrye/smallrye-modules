@@ -735,7 +735,7 @@ public final class ModuleDescriptor {
             Resource moduleInfo,
             List<ResourceLoader> resourceLoaders,
             Map<String, Map<String, PackageAccess>> extraAccesses) throws IOException {
-        final Map<String, Map<String, PackageAccess>> modifiedExtraAccesses = new HashMap<>(extraAccesses);
+        final Map<String, Map<String, PackageAccess>> modifiedExtraAccesses = Util.duplicateMutable(extraAccesses);
         ClassModel classModel;
         try (InputStream is = moduleInfo.openStream()) {
             classModel = ClassFile.of().parse(is.readAllBytes());

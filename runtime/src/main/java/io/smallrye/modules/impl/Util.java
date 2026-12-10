@@ -179,6 +179,12 @@ public final class Util {
         }
     }
 
+    public static <K1, K2, V> Map<K1, Map<K2, V>> duplicateMutable(Map<K1, Map<K2, V>> input) {
+        HashMap<K1, Map<K2, V>> newMap = new HashMap<>();
+        input.forEach((k, v) -> newMap.put(k, new HashMap<>(v)));
+        return newMap;
+    }
+
     public static <E, R> Iterator<R> mapped(Iterator<E> orig, Function<E, R> mapper) {
         return new Iterator<R>() {
             public boolean hasNext() {

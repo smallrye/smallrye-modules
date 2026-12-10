@@ -780,7 +780,7 @@ public final class ModuleDescriptor {
         Map<String, PackageInfo> packagesMap = new HashMap<>();
         for (ModuleOpenInfo moduleOpenInfo : ma.opens()) {
             String packageName = moduleOpenInfo.openedPackage().name().stringValue().replace('/', '.').intern();
-            packagesMap.put(packageName, open ? PackageInfo.OPEN
+            packagesMap.put(packageName, open || moduleOpenInfo.opensTo().isEmpty() ? PackageInfo.OPEN
                     : PackageInfo.of(
                             PackageAccess.PRIVATE,
                             Set.of(),

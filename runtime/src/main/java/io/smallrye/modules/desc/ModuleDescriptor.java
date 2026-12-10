@@ -950,7 +950,8 @@ public final class ModuleDescriptor {
             iter.skipWhiteSpace();
             while (iter.hasNext()) {
                 String depName = dotName(iter);
-                Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES);
+                Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES,
+                        Dependency.Modifier.LINKED, Dependency.Modifier.READ);
                 iter.skipWhiteSpace();
                 while (iter.hasNext()) {
                     if (iter.peekNext() == ',') {
@@ -1618,7 +1619,8 @@ public final class ModuleDescriptor {
     }
 
     private static Dependency.Modifier.Set toModifiers(final Set<AccessFlag> accessFlags) {
-        Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES);
+        Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES,
+                Dependency.Modifier.LINKED, Dependency.Modifier.READ);
         for (AccessFlag accessFlag : accessFlags) {
             switch (accessFlag) {
                 case STATIC_PHASE -> mods = mods.with(Dependency.Modifier.OPTIONAL);

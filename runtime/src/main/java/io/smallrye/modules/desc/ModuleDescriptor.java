@@ -763,10 +763,12 @@ public final class ModuleDescriptor {
                             "Lio/smallrye/common/annotation/AddOpens$List;" -> {
                         for (AnnotationElement element : ann.elements()) {
                             if (element.name().stringValue().equals("value")) {
-                                OfArray val = (OfArray) element.value();
-                                for (AnnotationValue value : val.values()) {
-                                    processAccessAnnotation(((OfAnnotation) value).annotation(),
-                                            modifiedExtraAccesses);
+                                if (element.value() instanceof OfArray val) {
+                                    for (AnnotationValue value : val.values()) {
+                                        if (value instanceof OfAnnotation ofAnn) {
+                                            processAccessAnnotation(ofAnn.annotation(), modifiedExtraAccesses);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -864,9 +866,17 @@ public final class ModuleDescriptor {
         List<String> packages = null;
         for (AnnotationElement element : ann.elements()) {
             switch (element.name().stringValue()) {
-                case "module" -> moduleName = ((OfString) element.value()).stringValue();
-                case "packages" -> packages = ((OfArray) element.value()).values().stream()
-                        .map(OfString.class::cast).map(OfString::stringValue).toList();
+                case "module" -> {
+                    if (element.value() instanceof OfString val) {
+                        moduleName = val.stringValue();
+                    }
+                }
+                case "packages" -> {
+                    if (element.value() instanceof OfArray val) {
+                        packages = val.values().stream().filter(OfString.class::isInstance)
+                                .map(OfString.class::cast).map(OfString::stringValue).toList();
+                    }
+                }
             }
         }
         if (moduleName == null || moduleName.equals("ALL-UNNAMED") || packages == null) {

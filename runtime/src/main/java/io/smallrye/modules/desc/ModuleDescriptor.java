@@ -756,10 +756,11 @@ public final class ModuleDescriptor {
             RuntimeInvisibleAnnotationsAttribute a = ria.get();
             for (Annotation ann : a.annotations()) {
                 switch (ann.className().stringValue()) {
-                    case "io.smallrye.common.annotation.AddExports", "io.smallrye.common.annotation.AddOpens" ->
+                    case "Lio/smallrye/common/annotation/AddExports;",
+                            "Lio/smallrye/common/annotation/AddOpens;" ->
                         processAccessAnnotation(ann, modifiedExtraAccesses);
-                    case "io.smallrye.common.annotation.AddExports$List",
-                            "io.smallrye.common.annotation.AddOpens$List" -> {
+                    case "Lio/smallrye/common/annotation/AddExports$List;",
+                            "Lio/smallrye/common/annotation/AddOpens$List;" -> {
                         for (AnnotationElement element : ann.elements()) {
                             if (element.name().stringValue().equals("value")) {
                                 OfArray val = (OfArray) element.value();
@@ -770,7 +771,7 @@ public final class ModuleDescriptor {
                             }
                         }
                     }
-                    case "io.smallrye.common.annotation.NativeAccess" -> mods = mods.with(Modifier.NATIVE_ACCESS);
+                    case "Lio/smallrye/common/annotation/NativeAccess;" -> mods = mods.with(Modifier.NATIVE_ACCESS);
                 }
             }
         }
@@ -874,13 +875,13 @@ public final class ModuleDescriptor {
         }
         switch (ann.className().stringValue()) {
             // override all
-            case "io.smallrye.common.annotation.AddOpens" -> {
+            case "Lio/smallrye/common/annotation/AddOpens;" -> {
                 for (String pn : packages) {
                     modifiedExtraAccesses.computeIfAbsent(moduleName, Util::newHashMap).put(pn, PackageAccess.OPEN);
                 }
             }
             // do not override OPEN
-            case "io.smallrye.common.annotation.AddExports" -> {
+            case "Lio/smallrye/common/annotation/AddExports;" -> {
                 for (String pn : packages) {
                     modifiedExtraAccesses.computeIfAbsent(moduleName, Util::newHashMap).putIfAbsent(pn, PackageAccess.EXPORTED);
                 }

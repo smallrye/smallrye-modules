@@ -956,17 +956,18 @@ public final class ModuleDescriptor {
                 while (iter.hasNext()) {
                     if (iter.peekNext() == ',') {
                         // done with this dependency
+                        iter.next();
+                        iter.skipWhiteSpace();
                         break;
                     }
-                    if (iter.match("optional")) {
-                        mods = mods.with(Dependency.Modifier.OPTIONAL);
-                    } else if (iter.match("export")) {
-                        mods = mods.with(Dependency.Modifier.TRANSITIVE);
-                    } else {
-                        iter.skipUntil(cp -> Character.isWhitespace(cp) || cp == ',');
-                        iter.skipWhiteSpace();
+                    int start = iter.position();
+                    iter.skipUntil(cp -> Character.isWhitespace(cp) || cp == ',');
+                    switch (iter.substring(start)) {
+                        case "optional" -> mods = mods.with(Dependency.Modifier.OPTIONAL);
+                        case "export" -> mods = mods.with(Dependency.Modifier.TRANSITIVE);
+                        // else ignored
                     }
-                    // else ignored
+                    iter.skipWhiteSpace();
                 }
                 Map<String, PackageAccess> accesses;
                 if (addOpens.containsKey(depName) || addExports.containsKey(depName)

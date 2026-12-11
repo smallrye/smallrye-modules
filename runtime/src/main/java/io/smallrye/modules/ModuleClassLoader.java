@@ -1131,14 +1131,6 @@ public class ModuleClassLoader extends ClassLoader {
         }
     }
 
-    private int flagsOfModule(ModuleDescriptor.Modifier.Set mods) {
-        int mask = AccessFlag.MODULE.mask();
-        if (mods.contains(ModuleDescriptor.Modifier.OPEN)) {
-            mask |= AccessFlag.OPEN.mask();
-        }
-        return mask;
-    }
-
     private Resource loadModuleInfo() {
         if (linkNew().modifiers().contains(ModuleDescriptor.Modifier.UNNAMED)) {
             // no module-info for unnamed modules
@@ -1147,15 +1139,18 @@ public class ModuleClassLoader extends ClassLoader {
         // todo: copy annotations
         byte[] bytes = ClassFile.of().build(ConstantUtils.CD_module_info, zb -> {
             zb.withVersion(ClassFile.JAVA_9_VERSION, 0);
-            zb.withFlags(flagsOfModule(linkNew().modifiers()));
+            zb.withFlags(AccessFlag.MODULE);
             zb.with(ModuleAttribute.of(
                     ModuleDesc.of(moduleName),
                     mab -> {
+                        boolean moduleOpen = linkNew().modifiers().contains(ModuleDescriptor.Modifier.OPEN);
+                        if (moduleOpen) {
+                            mab.moduleFlags(AccessFlag.OPEN);
+                        }
                         mab.moduleName(ModuleDesc.of(moduleName));
                         mab.moduleVersion(moduleVersion);
                         // java.base is always required
                         mab.requires(ModuleDesc.of("java.base"), Set.of(AccessFlag.MANDATED, AccessFlag.SYNTHETIC), null);
-                        boolean moduleOpen = linkNew().modifiers().contains(ModuleDescriptor.Modifier.OPEN);
                         // list exports & opens
                         linkNew().packages()
                                 .forEach((name, pkg) -> {

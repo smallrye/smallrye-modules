@@ -846,7 +846,7 @@ public final class ModuleDescriptor {
         Optional<ModuleMainClassAttribute> mca = classModel.findAttribute(Attributes.moduleMainClass());
         Optional<RuntimeInvisibleAnnotationsAttribute> ria = classModel.findAttribute(Attributes.runtimeInvisibleAnnotations());
         Modifier.Set mods = Modifier.Set.of();
-        boolean open = classModel.flags().has(AccessFlag.OPEN);
+        boolean open = ma.moduleFlags().contains(AccessFlag.OPEN);
         if (open) {
             mods = mods.with(Modifier.OPEN);
         }

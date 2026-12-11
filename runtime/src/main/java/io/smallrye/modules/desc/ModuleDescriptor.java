@@ -712,6 +712,89 @@ public final class ModuleDescriptor {
         }
 
         /**
+         * Discover and add service provider declarations from {@code META-INF/services} in the given resource loaders.
+         *
+         * @param loaders the resource loaders to scan for service providers (must not be {@code null})
+         * @return this builder (not {@code null})
+         * @throws IOException if an I/O error occurs during service discovery
+         */
+        public Builder addDiscoveredServices(List<ResourceLoader> loaders) throws IOException {
+            Assert.checkNotNullParam("loaders", loaders);
+            for (ResourceLoader loader : loaders) {
+                addDiscoveredServices(loader);
+            }
+            return this;
+        }
+
+        /**
+         * Discover and add service provider declarations from {@code META-INF/services} in the given resource loader.
+         *
+         * @param loader the resource loader to scan for service providers (must not be {@code null})
+         * @return this builder (not {@code null})
+         * @throws IOException if an I/O error occurs during service discovery
+         */
+        public Builder addDiscoveredServices(ResourceLoader loader) throws IOException {
+            Assert.checkNotNullParam("loader", loader);
+            Resource servicesDir = loader.findResource("META-INF/services");
+            if (servicesDir != null && servicesDir.isDirectory()) {
+                try (DirectoryStream<Resource> ds = servicesDir.openDirectoryStream()) {
+                    for (Resource child : ds) {
+                        if (!child.isDirectory()) {
+                            String pathName = child.pathName();
+                            int slash = pathName.lastIndexOf('/');
+                            String serviceName = slash < 0 ? pathName : pathName.substring(slash + 1);
+                            if (isBinaryName(serviceName)) {
+                                List<String> existing = provides.get(serviceName);
+                                Set<String> impls = new LinkedHashSet<>();
+                                try (BufferedReader br = new BufferedReader(
+                                        new InputStreamReader(child.openStream(), StandardCharsets.UTF_8))) {
+                                    String line;
+                                    while ((line = br.readLine()) != null) {
+                                        int hash = line.indexOf('#');
+                                        if (hash >= 0) {
+                                            line = line.substring(0, hash);
+                                        }
+                                        line = line.trim();
+                                        if (!line.isEmpty() && (existing == null || !existing.contains(line))) {
+                                            impls.add(line.intern());
+                                        }
+                                    }
+                                }
+                                if (!impls.isEmpty()) {
+                                    addProvides(serviceName.intern(), impls);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return this;
+        }
+
+        private static boolean isBinaryName(final String name) {
+            if (name.isEmpty()) {
+                return false;
+            }
+            int len = name.length();
+            boolean start = true;
+            int cp;
+            for (int i = 0; i < len; i += Character.charCount(cp)) {
+                cp = name.codePointAt(i);
+                if (start) {
+                    if (!Character.isJavaIdentifierStart(cp)) {
+                        return false;
+                    }
+                    start = false;
+                } else if (cp == '.') {
+                    start = true;
+                } else if (!Character.isJavaIdentifierPart(cp)) {
+                    return false;
+                }
+            }
+            return !start;
+        }
+
+        /**
          * Build the module descriptor.
          *
          * @return the constructed module descriptor (not {@code null})
@@ -1033,6 +1116,7 @@ public final class ModuleDescriptor {
                 .setMainClass(Optional.ofNullable(mainClass))
                 .addDependencies(dependencies)
                 .addDiscoveredPackages(resourceLoaders)
+                .addDiscoveredServices(resourceLoaders)
                 .build();
     }
 

@@ -269,7 +269,7 @@ public final class Launcher implements Runnable {
         }
         args = List.copyOf(args);
         Iterator<String> iterator = args.iterator();
-        List<Path> modulePath = List.of(Path.of("."));
+        List<Path> modulePath = null;
         Map<String, Map<String, PackageAccess>> accesses = Map.of();
         Mode mode = Mode.MODULE;
         boolean infoOnly = false;
@@ -308,12 +308,20 @@ public final class Launcher implements Runnable {
                     System.exit(0);
                 }
                 case "-mp", "--module-path" -> {
+                    if (modulePath != null) {
+                        System.err.println("Option -mp/--module-path may only be given once");
+                        System.err.flush();
+                        System.exit(1);
+                    }
                     if (!iterator.hasNext()) {
                         System.err.printf("Option `%s` requires an argument%n", argument);
                         System.err.flush();
                         System.exit(1);
                     }
-                    modulePath = Stream.of(iterator.next().split(File.pathSeparator)).map(Path::of).collect(Util.toList());
+                    modulePath = Stream.of(iterator.next().split(File.pathSeparator))
+                            .filter(s -> !s.isEmpty())
+                            .map(Path::of)
+                            .collect(Util.toList());
                 }
                 case "--jar" -> {
                     if (mode != Mode.MODULE) {
@@ -372,7 +380,8 @@ public final class Launcher implements Runnable {
                         System.err.flush();
                         System.exit(1);
                     }
-                    Configuration conf = new Configuration(argument, mode, infoOnly, modulePath, Util.listOf(iterator),
+                    Configuration conf = new Configuration(argument, mode, infoOnly,
+                            modulePath == null ? List.of(Path.of(".")) : modulePath, Util.listOf(iterator),
                             accesses);
                     Launcher launcher = new Launcher(conf);
                     launcher.run();

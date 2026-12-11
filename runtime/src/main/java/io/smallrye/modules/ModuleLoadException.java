@@ -54,6 +54,9 @@ public class ModuleLoadException extends RuntimeException {
         if (cause != null) {
             newEx.initCause(cause);
         }
+        for (Throwable suppressed : getSuppressed()) {
+            newEx.addSuppressed(suppressed);
+        }
         return newEx;
     }
 }

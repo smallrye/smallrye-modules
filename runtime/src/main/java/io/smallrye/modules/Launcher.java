@@ -304,6 +304,8 @@ public final class Launcher implements Runnable {
                 }
                 case "--list-boot-modules" -> {
                     printAllModules(Util.myLayer);
+                    System.out.flush();
+                    System.exit(0);
                 }
                 case "--add-exports", "--add-opens" -> {
                     // export to the main module
@@ -315,7 +317,7 @@ public final class Launcher implements Runnable {
                     }
                     String str = iterator.next();
                     int idx = str.indexOf('/');
-                    if (idx == -1) {
+                    if (idx <= 0 || idx == str.length() - 1 || str.indexOf('/', idx + 1) != -1) {
                         System.err.printf("Expected argument in <moduleName>/<packageName> format%n");
                         System.err.flush();
                         System.exit(1);

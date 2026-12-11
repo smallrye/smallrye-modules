@@ -13,7 +13,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
@@ -23,7 +22,6 @@ import java.util.stream.Stream;
 
 import io.smallrye.common.constraint.Assert;
 import io.smallrye.common.resource.JarFileResourceLoader;
-import io.smallrye.modules.desc.Dependency;
 import io.smallrye.modules.desc.PackageAccess;
 import io.smallrye.modules.impl.Util;
 
@@ -56,112 +54,143 @@ public final class Launcher implements Runnable {
         }
         ModuleFinder filesystemModuleFinder = ModuleFinder.fromFileSystem(configuration.modulePath());
         ModuleLoader loader = new DelegatingModuleLoader("init", filesystemModuleFinder, parent);
-        String launchName = configuration.launchName();
-        Module bootModule;
-        String mainClassName;
-        Class<?> mainClass;
-        switch (configuration.launchMode()) {
-            case JAR -> {
-                JarFileModuleFinder jarFinder;
-                try {
-                    Path launchPath = Path.of(launchName);
-                    JarFileResourceLoader rl = new JarFileResourceLoader(launchPath);
+        ModuleLoader jarLoader = null;
+        boolean closeOnExit = true;
+        try {
+            String launchName = configuration.launchName();
+            Module bootModule;
+            String mainClassName;
+            Class<?> mainClass;
+            switch (configuration.launchMode()) {
+                case JAR -> {
+                    JarFileModuleFinder jarFinder;
                     try {
-                        jarFinder = new JarFileModuleFinder(rl, launchPath.getFileName().toString(), configuration.accesses());
+                        Path launchPath = Path.of(launchName);
+                        JarFileResourceLoader rl = new JarFileResourceLoader(launchPath);
+                        try {
+                            Path fileName = launchPath.getFileName();
+                            jarFinder = new JarFileModuleFinder(rl, fileName == null ? "" : fileName.toString(),
+                                    configuration.accesses());
+                        } catch (Throwable t) {
+                            try {
+                                rl.close();
+                            } catch (Throwable t2) {
+                                t.addSuppressed(t2);
+                            }
+                            throw t;
+                        }
+                    } catch (IOException e) {
+                        throw new ModuleLoadException("Failed to open boot module JAR \"" + launchName + "\"", e);
+                    }
+                    try {
+                        jarLoader = new DelegatingModuleLoader("launcher", jarFinder, loader);
                     } catch (Throwable t) {
                         try {
-                            rl.close();
+                            jarFinder.close();
                         } catch (Throwable t2) {
                             t.addSuppressed(t2);
                         }
                         throw t;
                     }
-                } catch (IOException e) {
-                    throw new ModuleLoadException("Failed to open boot module JAR \"" + launchName + "\"", e);
+                    LoadedModule loaded = jarLoader.loadModule(jarFinder.descriptor().name());
+                    // we gave the name that we got from the finder
+                    assert loaded != null;
+                    bootModule = loaded.module();
+                    mainClassName = jarFinder.descriptor().mainClass().orElse(null);
                 }
-                ModuleLoader jarLoader = new DelegatingModuleLoader("launcher", jarFinder, loader);
-                LoadedModule loaded = jarLoader.loadModule(jarFinder.descriptor().name());
-                // we gave the name that we got from the finder
-                assert loaded != null;
-                bootModule = loaded.module();
-                mainClassName = jarFinder.descriptor().mainClass().orElseThrow(NoSuchElementException::new);
-            }
-            case MODULE -> {
-                String moduleName;
-                int idx = launchName.indexOf('/');
-                if (idx == -1) {
-                    moduleName = launchName;
-                } else {
-                    moduleName = launchName.substring(0, idx);
-                }
-                LoadedModule loaded = loader.loadModule(moduleName);
-                if (loaded == null) {
-                    throw new ModuleLoadException("Failed to locate boot module \"" + moduleName + "\"");
-                }
-                bootModule = loaded.module();
-                if (idx == -1) {
-                    if (loaded.classLoader() instanceof ModuleClassLoader mcl) {
-                        mainClassName = mcl.mainClassName();
+                case MODULE -> {
+                    String moduleName;
+                    int idx = launchName.indexOf('/');
+                    if (idx == -1) {
+                        moduleName = launchName;
                     } else {
-                        ModuleDescriptor descriptor = bootModule.getDescriptor();
-                        if (descriptor != null) {
-                            mainClassName = descriptor.mainClass().orElseThrow(NoSuchElementException::new);
-                        } else {
-                            mainClassName = null;
-                        }
+                        moduleName = launchName.substring(0, idx);
                     }
-                } else {
-                    mainClassName = launchName.substring(idx + 1);
+                    LoadedModule loaded = loader.loadModule(moduleName);
+                    if (loaded == null) {
+                        throw new ModuleLoadException("Failed to locate boot module \"" + moduleName + "\"");
+                    }
+                    bootModule = loaded.module();
+                    if (idx == -1) {
+                        if (loaded.classLoader() instanceof ModuleClassLoader mcl) {
+                            mainClassName = mcl.mainClassName();
+                        } else {
+                            ModuleDescriptor descriptor = bootModule.getDescriptor();
+                            if (descriptor != null) {
+                                mainClassName = descriptor.mainClass().orElse(null);
+                            } else {
+                                mainClassName = null;
+                            }
+                        }
+                    } else {
+                        mainClassName = launchName.substring(idx + 1);
+                    }
                 }
+                default -> throw new IllegalStateException();
             }
-            default -> throw new IllegalStateException();
-        }
-        if (configuration.infoOnly()) {
-            printModuleInfo(bootModule, new HashSet<>(), new HashSet<>(), "");
-            return;
-        }
-        if (mainClassName == null) {
-            throw new IllegalArgumentException("No main class found on boot module \"" + bootModule + "\"");
-        }
-        // programs which depend on TCCL are wrong; however, no reason to cause trouble over it
-        ClassLoader oldCl = Thread.currentThread().getContextClassLoader();
-        try {
-            Thread.currentThread().setContextClassLoader(bootModule.getClassLoader());
-            try {
-                mainClass = bootModule.getClassLoader().loadClass(mainClassName);
-            } catch (ClassNotFoundException e) {
-                throw new IllegalArgumentException("Failed to load main class", e);
-            }
-            MethodHandle mainMethod;
-            try {
-                mainMethod = MethodHandles.publicLookup().findStatic(mainClass, "main",
-                        MethodType.methodType(void.class, String[].class));
-            } catch (NoSuchMethodException e) {
-                System.err.printf("No main method found on %s", mainClass);
-                System.err.flush();
-                return;
-            } catch (IllegalAccessException e) {
-                System.err.printf("Main method not accessible on %s", mainClass);
-                System.err.flush();
+            if (configuration.infoOnly()) {
+                printModuleInfo(bootModule, new HashSet<>(), new HashSet<>(), "");
                 return;
             }
-            String[] argsArray = configuration.arguments.toArray(String[]::new);
+            if (mainClassName == null) {
+                throw new IllegalArgumentException("No main class found on boot module \"" + bootModule + "\"");
+            }
+            // programs which depend on TCCL are wrong; however, no reason to cause trouble over it
+            ClassLoader oldCl = Thread.currentThread().getContextClassLoader();
             try {
-                //noinspection ConfusingArgumentToVarargsMethod
-                mainMethod.invokeExact(argsArray);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable t) {
-                throw new UndeclaredThrowableException(t);
+                Thread.currentThread().setContextClassLoader(bootModule.getClassLoader());
+                try {
+                    mainClass = Class.forName(mainClassName, false, bootModule.getClassLoader());
+                } catch (ClassNotFoundException e) {
+                    throw new IllegalArgumentException("Failed to load main class", e);
+                }
+                MethodHandle mainMethod;
+                try {
+                    mainMethod = MethodHandles.publicLookup().findStatic(mainClass, "main",
+                            MethodType.methodType(void.class, String[].class));
+                } catch (NoSuchMethodException e) {
+                    throw new IllegalArgumentException("No main method found on " + mainClass, e);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalArgumentException("Main method not accessible on " + mainClass, e);
+                }
+                String[] argsArray = configuration.arguments.toArray(String[]::new);
+                closeOnExit = false;
+                try {
+                    //noinspection ConfusingArgumentToVarargsMethod
+                    mainMethod.invokeExact(argsArray);
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable t) {
+                    throw new UndeclaredThrowableException(t);
+                }
+            } finally {
+                Thread.currentThread().setContextClassLoader(oldCl);
             }
         } finally {
-            Thread.currentThread().setContextClassLoader(oldCl);
+            if (closeOnExit) {
+                if (jarLoader != null) {
+                    try {
+                        jarLoader.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+                try {
+                    loader.close();
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 
     private void printModuleInfo(final Module module, final Set<Module> visited, final Set<Module> path, final String prefix) {
-        System.out.print(module.getName());
-        module.getDescriptor().rawVersion().ifPresent(v -> System.out.print("@" + v));
+        if (module.isNamed()) {
+            System.out.print(module.getName());
+            module.getDescriptor().rawVersion().ifPresent(v -> System.out.print("@" + v));
+        } else if (module.getClassLoader() instanceof ModuleClassLoader mcl) {
+            System.out.print(mcl.moduleName());
+        } else {
+            System.out.print("<unnamed>");
+        }
         boolean wasVisited = !visited.add(module);
         if (path.add(module)) {
             try {
@@ -169,10 +198,10 @@ public final class Launcher implements Runnable {
                 ClassLoader cl = module.getClassLoader();
                 if (cl instanceof ModuleClassLoader mcl) {
                     System.out.println();
-                    List<Dependency> dependencies = mcl.linkDependencies().dependencies();
+                    List<LoadedDependency> loadedDependencies = mcl.linkDependencies().loadedDependencies();
                     Iterator<LoadedModule> iter = Util.mapped(
-                            Util.filtered(dependencies.iterator(), Dependency::isNonSynthetic),
-                            d -> d.moduleLoader().orElse(mcl.moduleLoader()).loadModule(d.moduleName()));
+                            Util.filtered(loadedDependencies.iterator(), LoadedDependency::isNonSynthetic),
+                            LoadedDependency::loadedModule);
                     if (iter.hasNext()) {
                         if (wasVisited) {
                             return;
@@ -240,7 +269,7 @@ public final class Launcher implements Runnable {
         }
         args = List.copyOf(args);
         Iterator<String> iterator = args.iterator();
-        List<Path> modulePath = List.of(Path.of("."));
+        List<Path> modulePath = null;
         Map<String, Map<String, PackageAccess>> accesses = Map.of();
         Mode mode = Mode.MODULE;
         boolean infoOnly = false;
@@ -279,12 +308,20 @@ public final class Launcher implements Runnable {
                     System.exit(0);
                 }
                 case "-mp", "--module-path" -> {
+                    if (modulePath != null) {
+                        System.err.println("Option -mp/--module-path may only be given once");
+                        System.err.flush();
+                        System.exit(1);
+                    }
                     if (!iterator.hasNext()) {
                         System.err.printf("Option `%s` requires an argument%n", argument);
                         System.err.flush();
                         System.exit(1);
                     }
-                    modulePath = Stream.of(iterator.next().split(File.pathSeparator)).map(Path::of).collect(Util.toList());
+                    modulePath = Stream.of(iterator.next().split(File.pathSeparator))
+                            .filter(s -> !s.isEmpty())
+                            .map(Path::of)
+                            .collect(Util.toList());
                 }
                 case "--jar" -> {
                     if (mode != Mode.MODULE) {
@@ -304,6 +341,8 @@ public final class Launcher implements Runnable {
                 }
                 case "--list-boot-modules" -> {
                     printAllModules(Util.myLayer);
+                    System.out.flush();
+                    System.exit(0);
                 }
                 case "--add-exports", "--add-opens" -> {
                     // export to the main module
@@ -315,7 +354,7 @@ public final class Launcher implements Runnable {
                     }
                     String str = iterator.next();
                     int idx = str.indexOf('/');
-                    if (idx == -1) {
+                    if (idx <= 0 || idx == str.length() - 1 || str.indexOf('/', idx + 1) != -1) {
                         System.err.printf("Expected argument in <moduleName>/<packageName> format%n");
                         System.err.flush();
                         System.exit(1);
@@ -341,7 +380,8 @@ public final class Launcher implements Runnable {
                         System.err.flush();
                         System.exit(1);
                     }
-                    Configuration conf = new Configuration(argument, mode, infoOnly, modulePath, Util.listOf(iterator),
+                    Configuration conf = new Configuration(argument, mode, infoOnly,
+                            modulePath == null ? List.of(Path.of(".")) : modulePath, Util.listOf(iterator),
                             accesses);
                     Launcher launcher = new Launcher(conf);
                     launcher.run();

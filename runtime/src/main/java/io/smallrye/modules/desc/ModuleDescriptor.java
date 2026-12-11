@@ -78,9 +78,12 @@ public final class ModuleDescriptor {
     private final Map<String, PackageInfo> packages;
 
     private ModuleDescriptor(Builder builder) {
-        name = builder.name;
+        name = Assert.checkNotNullParam("name", builder.name);
         version = builder.version;
         modifiers = builder.modifiers;
+        if (modifiers.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+            throw new IllegalArgumentException("A module cannot be both automatic and unnamed");
+        }
         mainClass = builder.mainClass;
         location = builder.location;
         dependencies = List.copyOf(builder.dependencies.values());
@@ -340,7 +343,7 @@ public final class ModuleDescriptor {
             modifiers = old.modifiers;
             mainClass = old.mainClass;
             location = old.location;
-            if (old.dependencies.size() == 1) {
+            if (old.dependencies.size() == 1 && old.dependencies.get(0).equals(Dependency.JAVA_BASE)) {
                 dependencies = INITIAL_DEP_MAP;
             } else {
                 dependencies = new LinkedHashMap<>(old.dependencies.size() * 2);
@@ -367,7 +370,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setName(final String name) {
-            this.name = name;
+            this.name = Assert.checkNotNullParam("name", name);
             return this;
         }
 
@@ -378,7 +381,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setVersion(final Optional<String> version) {
-            this.version = version;
+            this.version = Assert.checkNotNullParam("version", version);
             return this;
         }
 
@@ -400,7 +403,11 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder addModifier(final Modifier modifier) {
-            this.modifiers = this.modifiers.with(Assert.checkNotNullParam("modifier", modifier));
+            Modifier.Set updated = this.modifiers.with(Assert.checkNotNullParam("modifier", modifier));
+            if (updated.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+                throw new IllegalArgumentException("A module cannot be both automatic and unnamed");
+            }
+            this.modifiers = updated;
             return this;
         }
 
@@ -422,7 +429,11 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder mergeModifiers(final Modifier.Set modifiers) {
-            this.modifiers = this.modifiers.mergedWith(Assert.checkNotNullParam("modifiers", modifiers));
+            Modifier.Set updated = this.modifiers.mergedWith(Assert.checkNotNullParam("modifiers", modifiers));
+            if (updated.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+                throw new IllegalArgumentException("A module cannot be both automatic and unnamed");
+            }
+            this.modifiers = updated;
             return this;
         }
 
@@ -433,7 +444,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setMainClass(final String mainClass) {
-            this.mainClass = Optional.of(mainClass);
+            this.mainClass = Optional.of(Assert.checkNotNullParam("mainClass", mainClass));
             return this;
         }
 
@@ -444,7 +455,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setMainClass(final Optional<String> mainClass) {
-            this.mainClass = mainClass;
+            this.mainClass = Assert.checkNotNullParam("mainClass", mainClass);
             return this;
         }
 
@@ -625,6 +636,7 @@ public final class ModuleDescriptor {
         public Builder addDiscoveredPackages(List<ResourceLoader> loaders,
                 BiFunction<String, PackageInfo, PackageInfo> packageFunction) throws IOException {
             Assert.checkNotNullParam("loaders", loaders);
+            Assert.checkNotNullParam("packageFunction", packageFunction);
             for (ResourceLoader loader : loaders) {
                 addDiscoveredPackages(loader, packageFunction);
             }
@@ -655,7 +667,11 @@ public final class ModuleDescriptor {
         public Builder addDiscoveredPackages(ResourceLoader loader,
                 BiFunction<String, PackageInfo, PackageInfo> packageFunction) throws IOException {
             Assert.checkNotNullParam("loader", loader);
-            searchPackages(loader.findResource("/"), packageFunction, new HashSet<>());
+            Assert.checkNotNullParam("packageFunction", packageFunction);
+            Resource root = loader.findResource("/");
+            if (root != null) {
+                searchPackages(root, packageFunction, new HashSet<>());
+            }
             return this;
         }
 
@@ -1166,10 +1182,10 @@ public final class ModuleDescriptor {
         Optional<String> version = Optional.empty();
         Modifier.Set mods = Modifier.Set.of();
         Optional<String> mainClass = Optional.empty();
-        List<Dependency> dependencies = List.of();
-        Set<String> uses = Set.of();
-        Map<String, List<String>> provides = Map.of();
-        Map<String, PackageInfo> packages = Map.of();
+        List<Dependency> dependencies = null;
+        Set<String> uses = null;
+        Map<String, List<String>> provides = null;
+        Map<String, PackageInfo> packages = null;
         // attributes
         int cnt = xml.getAttributeCount();
         for (int i = 0; i < cnt; i++) {
@@ -1177,22 +1193,22 @@ public final class ModuleDescriptor {
             switch (xml.getAttributeLocalName(i)) {
                 case "name" -> name = attrVal;
                 case "automatic" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.AUTOMATIC);
                     }
                 }
                 case "unnamed" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.UNNAMED);
                     }
                 }
                 case "open" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.OPEN);
                     }
                 }
                 case "native-access" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.NATIVE_ACCESS);
                     }
                 }
@@ -1203,30 +1219,66 @@ public final class ModuleDescriptor {
         if (name == null) {
             throw missingAttribute(xml, "name");
         }
+        if (mods.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+            throw new XMLStreamException("A module cannot be both automatic and unnamed", xml.getLocation());
+        }
         for (;;) {
             switch (xml.nextTag()) {
                 case XMLStreamConstants.START_ELEMENT -> {
                     checkNamespace(xml);
                     switch (xml.getLocalName()) {
-                        case "dependencies" -> dependencies = parseDependenciesElement(xml);
-                        case "packages" -> packages = parsePackagesElement(xml);
-                        case "uses" -> uses = parseUsesElement(xml);
-                        case "provides" -> provides = parseProvidesElement(xml);
-                        case "main-class" -> mainClass = Optional.of(parseMainClassElement(xml));
+                        case "dependencies" -> {
+                            if (dependencies != null) {
+                                throw duplicateElement(xml);
+                            }
+                            dependencies = parseDependenciesElement(xml);
+                        }
+                        case "packages" -> {
+                            if (packages != null) {
+                                throw duplicateElement(xml);
+                            }
+                            packages = parsePackagesElement(xml);
+                        }
+                        case "uses" -> {
+                            if (uses != null) {
+                                throw duplicateElement(xml);
+                            }
+                            uses = parseUsesElement(xml);
+                        }
+                        case "provides" -> {
+                            if (provides != null) {
+                                throw duplicateElement(xml);
+                            }
+                            provides = parseProvidesElement(xml);
+                        }
+                        case "main-class" -> {
+                            if (mainClass.isPresent()) {
+                                throw duplicateElement(xml);
+                            }
+                            mainClass = Optional.of(parseMainClassElement(xml));
+                        }
                         default -> throw unknownElement(xml);
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    return builder()
+                    Builder builder = builder()
                             .setName(name)
                             .setVersion(version)
                             .mergeModifiers(mods)
-                            .setMainClass(mainClass)
-                            .addDependencies(dependencies)
-                            .addUses(uses)
-                            .addProvides(provides)
-                            .addPackages(packages)
-                            .build();
+                            .setMainClass(mainClass);
+                    if (dependencies != null) {
+                        builder.addDependencies(dependencies);
+                    }
+                    if (uses != null) {
+                        builder.addUses(uses);
+                    }
+                    if (provides != null) {
+                        builder.addProvides(provides);
+                    }
+                    if (packages != null) {
+                        builder.addPackages(packages);
+                    }
+                    return builder.build();
                 }
             }
         }
@@ -1261,27 +1313,27 @@ public final class ModuleDescriptor {
             switch (xml.getAttributeLocalName(i)) {
                 case "name" -> name = xml.getAttributeValue(i);
                 case "transitive" -> {
-                    if (Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.with(Dependency.Modifier.TRANSITIVE);
                     }
                 }
                 case "optional" -> {
-                    if (Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.with(Dependency.Modifier.OPTIONAL);
                     }
                 }
                 case "linked" -> {
-                    if (!Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (!parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.without(Dependency.Modifier.LINKED);
                     }
                 }
                 case "read" -> {
-                    if (!Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (!parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.without(Dependency.Modifier.READ);
                     }
                 }
                 case "services" -> {
-                    if (!Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (!parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.without(Dependency.Modifier.SERVICES);
                     }
                 }
@@ -1409,10 +1461,11 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    if (exportTargets.isEmpty() && openTargets.isEmpty()) {
-                        packages.put(pkg, PackageInfo.PRIVATE);
-                    } else {
-                        packages.put(pkg, PackageInfo.of(PackageAccess.PRIVATE, exportTargets, openTargets));
+                    PackageInfo info = (exportTargets.isEmpty() && openTargets.isEmpty())
+                            ? PackageInfo.PRIVATE
+                            : PackageInfo.of(PackageAccess.PRIVATE, exportTargets, openTargets);
+                    if (packages.putIfAbsent(pkg, info) != null) {
+                        throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
                     }
                     return;
                 }
@@ -1454,10 +1507,11 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    if (openTargets.isEmpty()) {
-                        packages.put(pkg, PackageInfo.EXPORTED);
-                    } else {
-                        packages.put(pkg, PackageInfo.of(PackageAccess.EXPORTED, Set.of(), openTargets));
+                    PackageInfo info = openTargets.isEmpty()
+                            ? PackageInfo.EXPORTED
+                            : PackageInfo.of(PackageAccess.EXPORTED, Set.of(), openTargets);
+                    if (packages.putIfAbsent(pkg, info) != null) {
+                        throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
                     }
                     return;
                 }
@@ -1482,7 +1536,9 @@ public final class ModuleDescriptor {
         if (xml.nextTag() != XMLStreamConstants.END_ELEMENT) {
             throw unknownElement(xml);
         }
-        packages.put(pkg, PackageInfo.OPEN);
+        if (packages.putIfAbsent(pkg, PackageInfo.OPEN) != null) {
+            throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
+        }
     }
 
     private static String parsePackageToElement(final XMLStreamReader xml) throws XMLStreamException {
@@ -1584,7 +1640,9 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    provides.put(name, List.copyOf(impls));
+                    if (provides.putIfAbsent(name, List.copyOf(impls)) != null) {
+                        throw new XMLStreamException("Duplicate service provider \"" + name + "\"", xml.getLocation());
+                    }
                     return;
                 }
             }
@@ -1661,8 +1719,20 @@ public final class ModuleDescriptor {
         return new XMLStreamException("Unknown element \"" + xml.getName() + "\"", xml.getLocation());
     }
 
+    private static XMLStreamException duplicateElement(final XMLStreamReader xml) {
+        return new XMLStreamException("Duplicate element \"" + xml.getName() + "\"", xml.getLocation());
+    }
+
     private static XMLStreamException unknownAttribute(final XMLStreamReader xml, final int idx) {
         return new XMLStreamException("Unknown attribute \"" + xml.getAttributeName(idx) + "\"", xml.getLocation());
+    }
+
+    private static boolean parseBooleanAttribute(final XMLStreamReader xml, final int idx) throws XMLStreamException {
+        return switch (xml.getAttributeValue(idx)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw unknownAttributeValue(xml, idx);
+        };
     }
 
     private static XMLStreamException unknownAttributeValue(final XMLStreamReader xml, final int idx) {

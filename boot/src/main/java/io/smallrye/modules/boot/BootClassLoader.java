@@ -87,7 +87,7 @@ public final class BootClassLoader extends ClassLoader {
             if (offset < 0 || size < 0) {
                 throw new IllegalArgumentException("Module " + moduleName + " has no module-info.class entry");
             }
-            ByteBuffer descriptorBytes = buffer.slice((int) offset, (int) size);
+            ByteBuffer descriptorBytes = buffer.slice(Math.toIntExact(offset), Math.toIntExact(size));
             ModuleDescriptor descriptor = ModuleDescriptor.read(descriptorBytes);
             for (String pkg : descriptor.packages()) {
                 map.put(pkg, moduleName);
@@ -233,7 +233,7 @@ public final class BootClassLoader extends ClassLoader {
         if (offset < 0 || size < 0) {
             throw new ClassNotFoundException(binaryName + " not found in module " + moduleName);
         }
-        ByteBuffer classBytes = compositeBuffer.slice((int) offset, (int) size);
+        ByteBuffer classBytes = compositeBuffer.slice(Math.toIntExact(offset), Math.toIntExact(size));
         if (!packageName.isEmpty() && getDefinedPackage(packageName) == null) {
             try {
                 definePackage(packageName, null, null, null, null, null, null, null);

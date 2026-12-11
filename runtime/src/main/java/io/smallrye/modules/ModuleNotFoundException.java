@@ -50,6 +50,13 @@ public class ModuleNotFoundException extends ModuleLoadException {
     ModuleNotFoundException withMessage(final String newMsg) {
         ModuleNotFoundException newEx = new ModuleNotFoundException(newMsg);
         newEx.setStackTrace(getStackTrace());
+        Throwable cause = getCause();
+        if (cause != null) {
+            newEx.initCause(cause);
+        }
+        for (Throwable suppressed : getSuppressed()) {
+            newEx.addSuppressed(suppressed);
+        }
         return newEx;
     }
 }

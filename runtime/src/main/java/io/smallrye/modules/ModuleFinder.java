@@ -37,12 +37,32 @@ public interface ModuleFinder extends Closeable {
      * @param other the fallback finder (must not be {@code null})
      */
     default ModuleFinder andThen(ModuleFinder other) {
+        Assert.checkNotNullParam("other", other);
         if (this == EMPTY) {
             return other;
         }
-        return name -> {
-            var res = findModule(name);
-            return res != null ? res : other.findModule(name);
+        if (other == EMPTY) {
+            return this;
+        }
+        return new ModuleFinder() {
+            public FoundModule findModule(final String name) {
+                var res = ModuleFinder.this.findModule(name);
+                return res != null ? res : other.findModule(name);
+            }
+
+            public void close() {
+                try {
+                    ModuleFinder.this.close();
+                } catch (Throwable t) {
+                    try {
+                        other.close();
+                    } catch (Throwable t2) {
+                        t.addSuppressed(t2);
+                    }
+                    throw t;
+                }
+                other.close();
+            }
         };
     }
 

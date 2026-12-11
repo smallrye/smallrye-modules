@@ -45,6 +45,7 @@ public final class PackageInfo {
      * @param access the access level (must not be {@code null})
      */
     public static PackageInfo forAccess(final PackageAccess access) {
+        Assert.checkNotNullParam("access", access);
         return switch (access) {
             case PRIVATE -> PRIVATE;
             case EXPORTED -> EXPORTED;
@@ -61,6 +62,9 @@ public final class PackageInfo {
      * @param openTargets the specific open targets (must not be {@code null})
      */
     public static PackageInfo of(PackageAccess packageAccess, Set<String> exportTargets, Set<String> openTargets) {
+        Assert.checkNotNullParam("packageAccess", packageAccess);
+        Assert.checkNotNullParam("exportTargets", exportTargets);
+        Assert.checkNotNullParam("openTargets", openTargets);
         exportTargets = Set.copyOf(exportTargets);
         openTargets = Set.copyOf(openTargets);
         if (packageAccess.isAtLeast(PackageAccess.OPEN)) {
@@ -81,6 +85,7 @@ public final class PackageInfo {
      * @param other the other package info (must not be {@code null})
      */
     public PackageInfo mergedWith(PackageInfo other) {
+        Assert.checkNotNullParam("other", other);
         return of(
                 PackageAccess.max(packageAccess(), other.packageAccess()),
                 Util.merge(exportTargets(), other.exportTargets()),
@@ -103,6 +108,7 @@ public final class PackageInfo {
      * @param newAccess the minimum access level (must not be {@code null})
      */
     public PackageInfo withAccessAtLeast(PackageAccess newAccess) {
+        Assert.checkNotNullParam("newAccess", newAccess);
         return packageAccess().isAtLeast(newAccess) ? this
                 : of(
                         newAccess,
@@ -116,6 +122,7 @@ public final class PackageInfo {
      * @param exportTargets additional export targets (must not be {@code null})
      */
     public PackageInfo withExportTargets(final Set<String> exportTargets) {
+        Assert.checkNotNullParam("exportTargets", exportTargets);
         return exportTargets().containsAll(exportTargets) ? this
                 : of(
                         packageAccess(),
@@ -129,6 +136,7 @@ public final class PackageInfo {
      * @param openTargets additional open targets (must not be {@code null})
      */
     public PackageInfo withOpenTargets(final Set<String> openTargets) {
+        Assert.checkNotNullParam("openTargets", openTargets);
         return openTargets().containsAll(openTargets) ? this
                 : of(
                         packageAccess(),

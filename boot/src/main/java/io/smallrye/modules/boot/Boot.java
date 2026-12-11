@@ -101,14 +101,19 @@ public final class Boot {
         transferInternalExport(infraModule);
 
         // 7. Set TCCL and invoke Launcher.main
+        ClassLoader oldCl = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(bootCL);
-        Class<?> launcherClass = Class.forName(infraModule, "io.smallrye.modules.Launcher");
-        if (launcherClass == null) {
-            throw new ClassNotFoundException("io.smallrye.modules.Launcher not found in infrastructure layer");
+        try {
+            Class<?> launcherClass = Class.forName(infraModule, "io.smallrye.modules.Launcher");
+            if (launcherClass == null) {
+                throw new ClassNotFoundException("io.smallrye.modules.Launcher not found in infrastructure layer");
+            }
+            MethodHandle mainHandle = publicLookup().findStatic(launcherClass, "main",
+                    MethodType.methodType(void.class, String[].class));
+            mainHandle.invokeExact(args);
+        } finally {
+            Thread.currentThread().setContextClassLoader(oldCl);
         }
-        MethodHandle mainHandle = publicLookup().findStatic(launcherClass, "main",
-                MethodType.methodType(void.class, String[].class));
-        mainHandle.invokeExact(args);
     }
 
     /**
@@ -120,7 +125,10 @@ public final class Boot {
         for (String moduleName : index.moduleNames()) {
             long offset = index.classOffset(moduleName, "module-info");
             long size = index.classSize(moduleName, "module-info");
-            ByteBuffer descriptorBytes = buffer.slice((int) offset, (int) size);
+            if (offset < 0 || size < 0) {
+                throw new IllegalArgumentException("Module " + moduleName + " has no module-info.class entry");
+            }
+            ByteBuffer descriptorBytes = buffer.slice(Math.toIntExact(offset), Math.toIntExact(size));
             ModuleDescriptor descriptor = ModuleDescriptor.read(descriptorBytes);
             ModuleReference ref = new ModuleReference(descriptor, null) {
                 @Override

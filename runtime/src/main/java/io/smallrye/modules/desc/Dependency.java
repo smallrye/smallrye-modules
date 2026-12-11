@@ -616,7 +616,7 @@ public final class Dependency {
          * @return this builder (not {@code null})
          */
         public Builder setModuleLoader(ModuleLoader moduleLoader) {
-            this.moduleLoader = Optional.of(moduleLoader);
+            this.moduleLoader = Optional.of(Assert.checkNotNullParam("moduleLoader", moduleLoader));
             return this;
         }
 

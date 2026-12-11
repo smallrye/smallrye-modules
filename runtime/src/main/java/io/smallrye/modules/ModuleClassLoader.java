@@ -1269,7 +1269,7 @@ public class ModuleClassLoader extends ClassLoader {
         return linkPackages().modulesByPackage()
                 .entrySet()
                 .stream()
-                .sorted()
+                .sorted(Map.Entry.comparingByKey())
                 .map(e -> loadPackage(e.getValue(), e.getKey()))
                 .filter(Objects::nonNull)
                 .toArray(Package[]::new);

@@ -95,12 +95,13 @@ public final class Dependency {
             mergedLoader = dependency.moduleLoader;
         }
         Modifier.Set mergedModifiers = modifiers.mergedWith(dependency.modifiers);
-        Map<String, PackageAccess> mergedPackageAccesses = Util.merge(packageAccesses, dependency.packageAccesses);
+        Map<String, PackageAccess> mergedPackageAccesses = Util.merge(packageAccesses, dependency.packageAccesses,
+                PackageAccess::max);
         if (modifiers.equals(mergedModifiers) && moduleLoader.equals(mergedLoader)
                 && packageAccesses.equals(mergedPackageAccesses)) {
             return this;
         } else if (dependency.modifiers.equals(mergedModifiers) && dependency.moduleLoader.equals(mergedLoader)
-                && packageAccesses.equals(mergedPackageAccesses)) {
+                && dependency.packageAccesses.equals(mergedPackageAccesses)) {
             return dependency;
         } else {
             return builder(moduleName)

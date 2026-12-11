@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.lang.module.FindException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -11,7 +13,9 @@ import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import io.smallrye.common.resource.PathResourceLoader;
 import io.smallrye.modules.desc.Dependency;
 import io.smallrye.modules.desc.ModuleDescriptor;
 import io.smallrye.modules.desc.PackageAccess;
@@ -264,5 +268,62 @@ public final class ModuleDescriptorManifestTests {
                 .findFirst()
                 .orElseThrow();
         assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), dep.packageAccesses().get("dep.a.extra"));
+    }
+
+    @Test
+    public void addOpensAndExportsAttachedToImplicitJavaBase() throws IOException {
+        Manifest mf = manifest(
+                "Automatic-Module-Name", "m",
+                "Add-Opens", "java.base/java.lang",
+                "Add-Exports", "java.base/java.lang java.base/jdk.internal.misc");
+        ModuleDescriptor desc = ModuleDescriptor.fromManifest(null, null, mf, List.of());
+        Dependency jb = desc.dependencies().stream()
+                .filter(d -> d.moduleName().equals("java.base"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(jb.isMandated());
+        assertTrue(jb.isSynthetic());
+        assertEquals(PackageAccess.Set.ofAll(), jb.packageAccesses().get("java.lang"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), jb.packageAccesses().get("jdk.internal.misc"));
+    }
+
+    @Test
+    public void enableNativeAccessHeader() throws IOException {
+        Manifest mf = manifest(
+                "Automatic-Module-Name", "m",
+                "Enable-Native-Access", "ALL-UNNAMED");
+        ModuleDescriptor desc = ModuleDescriptor.fromManifest(null, null, mf, List.of());
+        assertTrue(desc.modifiers().contains(ModuleDescriptor.Modifier.NATIVE_ACCESS));
+    }
+
+    @Test
+    public void invalidAddExportsThrows() {
+        Manifest mf = manifest(
+                "Automatic-Module-Name", "m",
+                "Add-Exports", "java.base");
+        assertThrows(IllegalArgumentException.class, () -> ModuleDescriptor.fromManifest(null, null, mf, List.of()));
+    }
+
+    @Test
+    public void discoversServicesFromMetaInfServices(@TempDir Path dir) throws IOException {
+        Path servicesDir = dir.resolve("META-INF/services");
+        Files.createDirectories(servicesDir);
+        Files.writeString(servicesDir.resolve("com.example.Spi"), """
+                # comment
+                com.example.ImplOne # inline comment
+
+                com.example.ImplTwo
+                com.example.ImplOne
+                """);
+        // subdirectories and invalid binary names (e.g. .DS_Store) should be ignored
+        Files.createDirectories(servicesDir.resolve("com.example.SubDir"));
+        Files.writeString(servicesDir.resolve(".DS_Store"), "ignored");
+
+        try (PathResourceLoader loader = new PathResourceLoader(dir)) {
+            ModuleDescriptor desc = ModuleDescriptor.fromManifest("auto.mod", null, manifest(), List.of(loader));
+            assertEquals(List.of("com.example.ImplOne", "com.example.ImplTwo"), desc.provides().get("com.example.Spi"));
+            assertFalse(desc.provides().containsKey("com.example.SubDir"));
+            assertFalse(desc.provides().containsKey(".DS_Store"));
+        }
     }
 }

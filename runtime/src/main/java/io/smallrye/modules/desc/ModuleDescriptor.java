@@ -1193,22 +1193,22 @@ public final class ModuleDescriptor {
             switch (xml.getAttributeLocalName(i)) {
                 case "name" -> name = attrVal;
                 case "automatic" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.AUTOMATIC);
                     }
                 }
                 case "unnamed" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.UNNAMED);
                     }
                 }
                 case "open" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.OPEN);
                     }
                 }
                 case "native-access" -> {
-                    if (attrVal.equals("true")) {
+                    if (parseBooleanAttribute(xml, i)) {
                         mods = mods.with(Modifier.NATIVE_ACCESS);
                     }
                 }
@@ -1218,6 +1218,9 @@ public final class ModuleDescriptor {
         }
         if (name == null) {
             throw missingAttribute(xml, "name");
+        }
+        if (mods.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+            throw new XMLStreamException("A module cannot be both automatic and unnamed", xml.getLocation());
         }
         for (;;) {
             switch (xml.nextTag()) {
@@ -1277,27 +1280,27 @@ public final class ModuleDescriptor {
             switch (xml.getAttributeLocalName(i)) {
                 case "name" -> name = xml.getAttributeValue(i);
                 case "transitive" -> {
-                    if (Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.with(Dependency.Modifier.TRANSITIVE);
                     }
                 }
                 case "optional" -> {
-                    if (Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.with(Dependency.Modifier.OPTIONAL);
                     }
                 }
                 case "linked" -> {
-                    if (!Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (!parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.without(Dependency.Modifier.LINKED);
                     }
                 }
                 case "read" -> {
-                    if (!Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (!parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.without(Dependency.Modifier.READ);
                     }
                 }
                 case "services" -> {
-                    if (!Boolean.parseBoolean(xml.getAttributeValue(i))) {
+                    if (!parseBooleanAttribute(xml, i)) {
                         modifiers = modifiers.without(Dependency.Modifier.SERVICES);
                     }
                 }
@@ -1679,6 +1682,14 @@ public final class ModuleDescriptor {
 
     private static XMLStreamException unknownAttribute(final XMLStreamReader xml, final int idx) {
         return new XMLStreamException("Unknown attribute \"" + xml.getAttributeName(idx) + "\"", xml.getLocation());
+    }
+
+    private static boolean parseBooleanAttribute(final XMLStreamReader xml, final int idx) throws XMLStreamException {
+        return switch (xml.getAttributeValue(idx)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw unknownAttributeValue(xml, idx);
+        };
     }
 
     private static XMLStreamException unknownAttributeValue(final XMLStreamReader xml, final int idx) {

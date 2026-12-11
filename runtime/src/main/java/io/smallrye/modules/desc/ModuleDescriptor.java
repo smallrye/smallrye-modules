@@ -1182,10 +1182,10 @@ public final class ModuleDescriptor {
         Optional<String> version = Optional.empty();
         Modifier.Set mods = Modifier.Set.of();
         Optional<String> mainClass = Optional.empty();
-        List<Dependency> dependencies = List.of();
-        Set<String> uses = Set.of();
-        Map<String, List<String>> provides = Map.of();
-        Map<String, PackageInfo> packages = Map.of();
+        List<Dependency> dependencies = null;
+        Set<String> uses = null;
+        Map<String, List<String>> provides = null;
+        Map<String, PackageInfo> packages = null;
         // attributes
         int cnt = xml.getAttributeCount();
         for (int i = 0; i < cnt; i++) {
@@ -1227,25 +1227,58 @@ public final class ModuleDescriptor {
                 case XMLStreamConstants.START_ELEMENT -> {
                     checkNamespace(xml);
                     switch (xml.getLocalName()) {
-                        case "dependencies" -> dependencies = parseDependenciesElement(xml);
-                        case "packages" -> packages = parsePackagesElement(xml);
-                        case "uses" -> uses = parseUsesElement(xml);
-                        case "provides" -> provides = parseProvidesElement(xml);
-                        case "main-class" -> mainClass = Optional.of(parseMainClassElement(xml));
+                        case "dependencies" -> {
+                            if (dependencies != null) {
+                                throw duplicateElement(xml);
+                            }
+                            dependencies = parseDependenciesElement(xml);
+                        }
+                        case "packages" -> {
+                            if (packages != null) {
+                                throw duplicateElement(xml);
+                            }
+                            packages = parsePackagesElement(xml);
+                        }
+                        case "uses" -> {
+                            if (uses != null) {
+                                throw duplicateElement(xml);
+                            }
+                            uses = parseUsesElement(xml);
+                        }
+                        case "provides" -> {
+                            if (provides != null) {
+                                throw duplicateElement(xml);
+                            }
+                            provides = parseProvidesElement(xml);
+                        }
+                        case "main-class" -> {
+                            if (mainClass.isPresent()) {
+                                throw duplicateElement(xml);
+                            }
+                            mainClass = Optional.of(parseMainClassElement(xml));
+                        }
                         default -> throw unknownElement(xml);
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    return builder()
+                    Builder builder = builder()
                             .setName(name)
                             .setVersion(version)
                             .mergeModifiers(mods)
-                            .setMainClass(mainClass)
-                            .addDependencies(dependencies)
-                            .addUses(uses)
-                            .addProvides(provides)
-                            .addPackages(packages)
-                            .build();
+                            .setMainClass(mainClass);
+                    if (dependencies != null) {
+                        builder.addDependencies(dependencies);
+                    }
+                    if (uses != null) {
+                        builder.addUses(uses);
+                    }
+                    if (provides != null) {
+                        builder.addProvides(provides);
+                    }
+                    if (packages != null) {
+                        builder.addPackages(packages);
+                    }
+                    return builder.build();
                 }
             }
         }
@@ -1428,10 +1461,11 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    if (exportTargets.isEmpty() && openTargets.isEmpty()) {
-                        packages.put(pkg, PackageInfo.PRIVATE);
-                    } else {
-                        packages.put(pkg, PackageInfo.of(PackageAccess.PRIVATE, exportTargets, openTargets));
+                    PackageInfo info = (exportTargets.isEmpty() && openTargets.isEmpty())
+                            ? PackageInfo.PRIVATE
+                            : PackageInfo.of(PackageAccess.PRIVATE, exportTargets, openTargets);
+                    if (packages.putIfAbsent(pkg, info) != null) {
+                        throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
                     }
                     return;
                 }
@@ -1473,10 +1507,11 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    if (openTargets.isEmpty()) {
-                        packages.put(pkg, PackageInfo.EXPORTED);
-                    } else {
-                        packages.put(pkg, PackageInfo.of(PackageAccess.EXPORTED, Set.of(), openTargets));
+                    PackageInfo info = openTargets.isEmpty()
+                            ? PackageInfo.EXPORTED
+                            : PackageInfo.of(PackageAccess.EXPORTED, Set.of(), openTargets);
+                    if (packages.putIfAbsent(pkg, info) != null) {
+                        throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
                     }
                     return;
                 }
@@ -1501,7 +1536,9 @@ public final class ModuleDescriptor {
         if (xml.nextTag() != XMLStreamConstants.END_ELEMENT) {
             throw unknownElement(xml);
         }
-        packages.put(pkg, PackageInfo.OPEN);
+        if (packages.putIfAbsent(pkg, PackageInfo.OPEN) != null) {
+            throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
+        }
     }
 
     private static String parsePackageToElement(final XMLStreamReader xml) throws XMLStreamException {
@@ -1603,7 +1640,9 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    provides.put(name, List.copyOf(impls));
+                    if (provides.putIfAbsent(name, List.copyOf(impls)) != null) {
+                        throw new XMLStreamException("Duplicate service provider \"" + name + "\"", xml.getLocation());
+                    }
                     return;
                 }
             }
@@ -1678,6 +1717,10 @@ public final class ModuleDescriptor {
 
     private static XMLStreamException unknownElement(final XMLStreamReader xml) {
         return new XMLStreamException("Unknown element \"" + xml.getName() + "\"", xml.getLocation());
+    }
+
+    private static XMLStreamException duplicateElement(final XMLStreamReader xml) {
+        return new XMLStreamException("Duplicate element \"" + xml.getName() + "\"", xml.getLocation());
     }
 
     private static XMLStreamException unknownAttribute(final XMLStreamReader xml, final int idx) {

@@ -2,17 +2,20 @@ package io.smallrye.modules;
 
 import java.io.BufferedReader;
 import java.io.Closeable;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import io.smallrye.common.constraint.Assert;
 import io.smallrye.modules.desc.ModuleDescriptor;
 
 /**
@@ -66,8 +69,23 @@ public interface ModuleFinder extends Closeable {
         return new ModuleFinder() {
 
             public FoundModule findModule(final String name) {
-                for (Path realPath : paths) {
-                    realPath = realPath.resolve(name);
+                Assert.checkNotNullParam("name", name);
+                if (name.isEmpty() || name.equals(".") || name.equals("..")
+                        || name.indexOf('/') != -1
+                        || (File.separatorChar != '/' && name.indexOf(File.separatorChar) != -1)) {
+                    return null;
+                }
+                for (Path root : paths) {
+                    Path realPath;
+                    try {
+                        Path child = root.getFileSystem().getPath(name);
+                        if (child.getRoot() != null || child.getNameCount() != 1) {
+                            return null;
+                        }
+                        realPath = root.resolve(child);
+                    } catch (InvalidPathException ignored) {
+                        return null;
+                    }
                     if (!Files.isDirectory(realPath)) {
                         continue;
                     }

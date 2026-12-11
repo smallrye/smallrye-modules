@@ -613,6 +613,13 @@ public class ModuleClassLoader extends ClassLoader {
             implVendor = getAttribute(Attributes.Name.IMPLEMENTATION_VENDOR, pa, ma, null);
             sealed = Boolean.parseBoolean(getAttribute(Attributes.Name.SEALED, pa, ma, "false"));
         }
+        URL sealBase = null;
+        if (sealed) {
+            try {
+                sealBase = loader.baseUrl();
+            } catch (UnsupportedOperationException ignored) {
+            }
+        }
         try {
             return definePackage(
                     name,
@@ -622,7 +629,7 @@ public class ModuleClassLoader extends ClassLoader {
                     implTitle,
                     implVersion,
                     implVendor,
-                    sealed ? loader.baseUrl() : null);
+                    sealBase);
         } catch (IllegalArgumentException e) {
             // double check
             pkg = getDefinedPackage(name);

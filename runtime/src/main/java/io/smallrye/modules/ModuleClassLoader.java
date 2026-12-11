@@ -879,6 +879,7 @@ public class ModuleClassLoader extends ClassLoader {
             HashSet<LoadedModule> linkedVisited = new HashSet<>();
             linkedVisited.add(self);
             // link immediate dependency packages
+            Module myModule = linkState.module();
             HashMap<String, LoadedModule> modulesByPackage = new HashMap<>();
             for (LoadedDependency ld : linkState.loadedDependencies()) {
                 Dependency dependency = ld.dependency();
@@ -895,10 +896,12 @@ public class ModuleClassLoader extends ClassLoader {
                         registerLayer(layer);
                     }
                 }
+                if (lm.classLoader() instanceof ModuleClassLoader srcMcl) {
+                    srcMcl.grantDirectedAccess(myModule);
+                }
                 boolean linked = dependency.isLinked();
                 linkTransitive(linkState, dependency.isRead(), linked, lm, modulesByPackage, readVisited, linkedVisited);
                 // link up special package accesses of dependency (only for immediate dependencies)
-                Module myModule = module();
                 for (Map.Entry<String, PackageAccess> entry : dependency.packageAccesses().entrySet()) {
                     String pn = entry.getKey();
                     if (depModule.getPackages().contains(pn)) {
@@ -922,21 +925,6 @@ public class ModuleClassLoader extends ClassLoader {
             // and don't forget our own packages
             for (String pkg : linkState.packages().keySet()) {
                 modulesByPackage.put(pkg, self);
-            }
-            // link up directed exports and opens (TODO: do this later when target module is loaded)
-            for (Map.Entry<String, PackageInfo> entry : linkState.packages().entrySet()) {
-                for (String target : entry.getValue().exportTargets()) {
-                    LoadedModule resolved = moduleLoader().loadModule(target);
-                    if (resolved != null) {
-                        linkState.addExports(entry.getKey(), resolved.module());
-                    }
-                }
-                for (String target : entry.getValue().openTargets()) {
-                    LoadedModule resolved = moduleLoader().loadModule(target);
-                    if (resolved != null) {
-                        linkState.addOpens(entry.getKey(), resolved.module());
-                    }
-                }
             }
             return doLocked(ModuleClassLoader::linkPackagesLocked, modulesByPackage);
         } finally {
@@ -1407,6 +1395,23 @@ public class ModuleClassLoader extends ClassLoader {
             return true;
         }
         return info.exportTargets().contains(toModule.getName());
+    }
+
+    void grantDirectedAccess(Module targetModule) {
+        if (!targetModule.isNamed()) {
+            return;
+        }
+        String targetName = targetModule.getName();
+        LinkState.Defined srcState = linkDefined();
+        for (Map.Entry<String, PackageInfo> entry : srcState.packages().entrySet()) {
+            PackageInfo info = entry.getValue();
+            if (info.exportTargets().contains(targetName)) {
+                srcState.addExports(entry.getKey(), targetModule);
+            }
+            if (info.openTargets().contains(targetName)) {
+                srcState.addOpens(entry.getKey(), targetModule);
+            }
+        }
     }
 
     /**

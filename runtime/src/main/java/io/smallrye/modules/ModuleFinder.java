@@ -71,7 +71,7 @@ public interface ModuleFinder extends Closeable {
                 for (Path realPath : paths) {
                     realPath = realPath.resolve(name);
                     if (!Files.isDirectory(realPath)) {
-                        return null;
+                        continue;
                     }
                     List<Path> items = null;
                     Path moduleXml = null;
@@ -96,7 +96,7 @@ public interface ModuleFinder extends Closeable {
                             }
                         }
                     } catch (NoSuchFileException | FileNotFoundException notFound) {
-                        return null;
+                        continue;
                     } catch (Throwable t) {
                         throw new ModuleLoadException("Failed to read directory for module " + name, t);
                     }

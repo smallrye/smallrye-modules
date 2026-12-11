@@ -681,7 +681,7 @@ public final class ModuleDescriptor {
                     || pn.contains("._private.") || pn.endsWith("._private")) {
                 return info == null ? PackageInfo.PRIVATE : info;
             } else {
-                return info == null ? PackageInfo.EXPORTED : info.withAccessAtLeast(PackageAccess.EXPORTED);
+                return info == null ? PackageInfo.EXPORTED : info.withAddedAccess(PackageAccess.EXPORTED);
             }
         }
 
@@ -832,8 +832,8 @@ public final class ModuleDescriptor {
     public static ModuleDescriptor fromModuleInfo(
             Resource moduleInfo,
             List<ResourceLoader> resourceLoaders,
-            Map<String, Map<String, PackageAccess>> extraAccesses) throws IOException {
-        final Map<String, Map<String, PackageAccess>> modifiedExtraAccesses = Util.duplicateMutable(extraAccesses);
+            Map<String, Map<String, PackageAccess.Set>> extraAccesses) throws IOException {
+        final Map<String, Map<String, PackageAccess.Set>> modifiedExtraAccesses = Util.duplicateMutable(extraAccesses);
         ClassModel classModel;
         try (InputStream is = moduleInfo.openStream()) {
             classModel = ClassFile.of().parse(is.readAllBytes());
@@ -878,39 +878,29 @@ public final class ModuleDescriptor {
         Map<String, PackageInfo> packagesMap = new HashMap<>();
         for (ModuleOpenInfo moduleOpenInfo : ma.opens()) {
             String packageName = moduleOpenInfo.openedPackage().name().stringValue().replace('/', '.').intern();
-            packagesMap.put(packageName, open || moduleOpenInfo.opensTo().isEmpty() ? PackageInfo.OPEN
+            PackageInfo info = open || moduleOpenInfo.opensTo().isEmpty() ? PackageInfo.OPEN
                     : PackageInfo.of(
-                            PackageAccess.PRIVATE,
+                            PackageAccess.Set.of(),
                             Set.of(),
                             moduleOpenInfo.opensTo().stream()
                                     .map(ModuleEntry::name)
                                     .map(Utf8Entry::stringValue)
                                     .map(String::intern)
-                                    .collect(Collectors.toUnmodifiableSet())));
+                                    .collect(Collectors.toUnmodifiableSet()));
+            packagesMap.merge(packageName, info, PackageInfo::mergedWith);
         }
         for (ModuleExportInfo e : ma.exports()) {
             String packageName = e.exportedPackage().name().stringValue().replace('/', '.').intern();
-            if (open) {
-                packagesMap.put(packageName, PackageInfo.OPEN);
-            } else if (e.exportsTo().isEmpty()) {
-                // exports to all
-                packagesMap.compute(packageName, (name, oldVal) -> {
-                    if (oldVal == null) {
-                        return PackageInfo.EXPORTED;
-                    } else {
-                        return oldVal.withAccessAtLeast(PackageAccess.EXPORTED);
-                    }
-                });
-            } else {
-                // exports to some, otherwise whatever the existing level was
-                Set<String> exportTargets = e.exportsTo().stream()
-                        .map(ModuleEntry::name)
-                        .map(Utf8Entry::stringValue)
-                        .map(String::intern)
-                        .collect(Collectors.toUnmodifiableSet());
-                packagesMap.put(packageName,
-                        packagesMap.getOrDefault(packageName, PackageInfo.PRIVATE).withExportTargets(exportTargets));
-            }
+            PackageInfo info = e.exportsTo().isEmpty() ? PackageInfo.EXPORTED
+                    : PackageInfo.of(
+                            PackageAccess.Set.of(),
+                            e.exportsTo().stream()
+                                    .map(ModuleEntry::name)
+                                    .map(Utf8Entry::stringValue)
+                                    .map(String::intern)
+                                    .collect(Collectors.toUnmodifiableSet()),
+                            Set.of());
+            packagesMap.merge(packageName, info, PackageInfo::mergedWith);
         }
         mpa.ifPresent(modulePackagesAttribute -> modulePackagesAttribute.packages().stream()
                 .map(PackageEntry::name)
@@ -959,7 +949,8 @@ public final class ModuleDescriptor {
         return desc;
     }
 
-    private static void processAccessAnnotation(Annotation ann, Map<String, Map<String, PackageAccess>> modifiedExtraAccesses) {
+    private static void processAccessAnnotation(Annotation ann,
+            Map<String, Map<String, PackageAccess.Set>> modifiedExtraAccesses) {
         String moduleName = null;
         List<String> packages = null;
         for (AnnotationElement element : ann.elements()) {
@@ -981,20 +972,14 @@ public final class ModuleDescriptor {
             // ignore invalid annotation
             return;
         }
-        switch (ann.className().stringValue()) {
-            // override all
-            case "Lio/smallrye/common/annotation/AddOpens;" -> {
-                for (String pn : packages) {
-                    modifiedExtraAccesses.computeIfAbsent(moduleName, Util::newHashMap).put(pn, PackageAccess.OPEN);
-                }
-            }
-            // do not override OPEN
-            case "Lio/smallrye/common/annotation/AddExports;" -> {
-                for (String pn : packages) {
-                    modifiedExtraAccesses.computeIfAbsent(moduleName, Util::newHashMap).putIfAbsent(pn, PackageAccess.EXPORTED);
-                }
-            }
+        PackageAccess.Set flag = switch (ann.className().stringValue()) {
+            case "Lio/smallrye/common/annotation/AddOpens;" -> PackageAccess.Set.of(PackageAccess.OPEN);
+            case "Lio/smallrye/common/annotation/AddExports;" -> PackageAccess.Set.of(PackageAccess.EXPORTED);
             default -> throw Assert.impossibleSwitchCase(ann.className().stringValue());
+        };
+        Map<String, PackageAccess.Set> map = modifiedExtraAccesses.computeIfAbsent(moduleName, Util::newHashMap);
+        for (String pn : packages) {
+            map.merge(pn, flag, PackageAccess.Set::mergedWith);
         }
     }
 
@@ -1025,7 +1010,8 @@ public final class ModuleDescriptor {
      * @throws IOException if an I/O error occurs during package discovery
      */
     public static ModuleDescriptor fromManifest(String defaultName, String defaultVersion, Manifest manifest,
-            List<ResourceLoader> resourceLoaders, Map<String, Map<String, PackageAccess>> extraAccesses) throws IOException {
+            List<ResourceLoader> resourceLoaders, Map<String, Map<String, PackageAccess.Set>> extraAccesses)
+            throws IOException {
         var mainAttributes = manifest.getMainAttributes();
         String moduleName = mainAttributes.getValue("Automatic-Module-Name");
         String version = mainAttributes.getValue("Module-Version");
@@ -1041,7 +1027,7 @@ public final class ModuleDescriptor {
         String depString = mainAttributes.getValue("Dependencies");
         String addOpensStr = mainAttributes.getValue("Add-Opens");
         String addExportsStr = mainAttributes.getValue("Add-Exports");
-        Map<String, Map<String, PackageAccess>> allAccesses;
+        Map<String, Map<String, PackageAccess.Set>> allAccesses;
         if (addOpensStr != null || addExportsStr != null) {
             allAccesses = Util.duplicateMutable(extraAccesses);
             parseManifestAdd(addOpensStr, PackageAccess.OPEN, allAccesses);
@@ -1089,7 +1075,7 @@ public final class ModuleDescriptor {
             }
         }
         if (!hasJavaBase) {
-            Map<String, PackageAccess> jbAccesses = allAccesses.get("java.base");
+            Map<String, PackageAccess.Set> jbAccesses = allAccesses.get("java.base");
             if (jbAccesses != null && !jbAccesses.isEmpty()) {
                 Dependency javaBaseDep = Dependency.JAVA_BASE.withAdditionalPackageAccesses(jbAccesses);
                 if (dependencies.isEmpty()) {
@@ -1211,10 +1197,11 @@ public final class ModuleDescriptor {
     }
 
     private static void parseManifestAdd(String value, PackageAccess access,
-            Map<String, Map<String, PackageAccess>> target) {
+            Map<String, Map<String, PackageAccess.Set>> target) {
         if (value == null) {
             return;
         }
+        PackageAccess.Set flag = PackageAccess.Set.of(access);
         TextIter iter = TextIter.of(value);
         iter.skipWhiteSpace();
         while (iter.hasNext()) {
@@ -1228,7 +1215,7 @@ public final class ModuleDescriptor {
             }
             iter.next(); // consume /
             String packageName = dotName(iter);
-            target.computeIfAbsent(moduleName, Util::newHashMap).merge(packageName, access, PackageAccess::max);
+            target.computeIfAbsent(moduleName, Util::newHashMap).merge(packageName, flag, PackageAccess.Set::mergedWith);
             iter.skipWhiteSpace();
         }
     }
@@ -1391,7 +1378,7 @@ public final class ModuleDescriptor {
         String name = null;
         Dependency.Modifier.Set modifiers = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES,
                 Dependency.Modifier.LINKED, Dependency.Modifier.READ);
-        Map<String, PackageAccess> packageAccesses = Map.of();
+        Map<String, PackageAccess.Set> packageAccesses = Map.of();
         int cnt = xml.getAttributeCount();
         for (int i = 0; i < cnt; i++) {
             switch (xml.getAttributeLocalName(i)) {
@@ -1457,7 +1444,7 @@ public final class ModuleDescriptor {
         }
     }
 
-    private static void parseAccessElement(final XMLStreamReader xml, final Map<String, PackageAccess> packageAccesses,
+    private static void parseAccessElement(final XMLStreamReader xml, final Map<String, PackageAccess.Set> packageAccesses,
             PackageAccess access) throws XMLStreamException {
         String name = null;
         int cnt = xml.getAttributeCount();
@@ -1470,11 +1457,7 @@ public final class ModuleDescriptor {
         if (name == null) {
             throw missingAttribute(xml, "name");
         }
-        if (packageAccesses.containsKey(name)) {
-            packageAccesses.put(name, PackageAccess.max(packageAccesses.get(name), access));
-        } else {
-            packageAccesses.put(name, access);
-        }
+        packageAccesses.merge(name, PackageAccess.Set.of(access), PackageAccess.Set::mergedWith);
         if (xml.nextTag() == XMLStreamConstants.START_ELEMENT) {
             throw unknownElement(xml);
         }
@@ -1489,7 +1472,6 @@ public final class ModuleDescriptor {
                     switch (xml.getLocalName()) {
                         case "private" -> parsePrivatePackageElement(xml, packages);
                         case "export" -> parseExportPackageElement(xml, packages);
-                        case "open" -> parseOpenPackageElement(xml, packages);
                         default -> throw unknownElement(xml);
                     }
                 }
@@ -1503,11 +1485,13 @@ public final class ModuleDescriptor {
     private static void parsePrivatePackageElement(final XMLStreamReader xml, final Map<String, PackageInfo> packages)
             throws XMLStreamException {
         String pkg = null;
+        boolean open = false;
         int cnt = xml.getAttributeCount();
         for (int i = 0; i < cnt; i++) {
             final String attrVal = xml.getAttributeValue(i);
             switch (xml.getAttributeLocalName(i)) {
                 case "package" -> pkg = attrVal;
+                case "open" -> open = parseBooleanAttribute(xml, i);
                 default -> throw unknownAttribute(xml, i);
             }
         }
@@ -1532,6 +1516,10 @@ public final class ModuleDescriptor {
                             }
                         }
                         case "open-to" -> {
+                            if (open) {
+                                throw new XMLStreamException("Element \"open-to\" is not allowed when open=\"true\"",
+                                        xml.getLocation());
+                            }
                             switch (openTargets.size()) {
                                 case 0 -> openTargets = Set.of(parsePackageToElement(xml));
                                 case 1 -> {
@@ -1545,9 +1533,9 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    PackageInfo info = (exportTargets.isEmpty() && openTargets.isEmpty())
-                            ? PackageInfo.PRIVATE
-                            : PackageInfo.of(PackageAccess.PRIVATE, exportTargets, openTargets);
+                    PackageInfo info = PackageInfo.of(
+                            open ? PackageAccess.Set.of(PackageAccess.OPEN) : PackageAccess.Set.of(),
+                            exportTargets, openTargets);
                     if (packages.putIfAbsent(pkg, info) != null) {
                         throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
                     }
@@ -1560,11 +1548,13 @@ public final class ModuleDescriptor {
     private static void parseExportPackageElement(final XMLStreamReader xml, final Map<String, PackageInfo> packages)
             throws XMLStreamException {
         String pkg = null;
+        boolean open = false;
         int cnt = xml.getAttributeCount();
         for (int i = 0; i < cnt; i++) {
             final String attrVal = xml.getAttributeValue(i);
             switch (xml.getAttributeLocalName(i)) {
                 case "package" -> pkg = attrVal;
+                case "open" -> open = parseBooleanAttribute(xml, i);
                 default -> throw unknownAttribute(xml, i);
             }
         }
@@ -1578,6 +1568,10 @@ public final class ModuleDescriptor {
                     checkNamespace(xml);
                     switch (xml.getLocalName()) {
                         case "open-to" -> {
+                            if (open) {
+                                throw new XMLStreamException("Element \"open-to\" is not allowed when open=\"true\"",
+                                        xml.getLocation());
+                            }
                             switch (openTargets.size()) {
                                 case 0 -> openTargets = Set.of(parsePackageToElement(xml));
                                 case 1 -> {
@@ -1591,37 +1585,16 @@ public final class ModuleDescriptor {
                     }
                 }
                 case XMLStreamConstants.END_ELEMENT -> {
-                    PackageInfo info = openTargets.isEmpty()
-                            ? PackageInfo.EXPORTED
-                            : PackageInfo.of(PackageAccess.EXPORTED, Set.of(), openTargets);
+                    PackageInfo info = PackageInfo.of(
+                            open ? PackageAccess.Set.of(PackageAccess.EXPORTED, PackageAccess.OPEN)
+                                    : PackageAccess.Set.of(PackageAccess.EXPORTED),
+                            Set.of(), openTargets);
                     if (packages.putIfAbsent(pkg, info) != null) {
                         throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
                     }
                     return;
                 }
             }
-        }
-    }
-
-    private static void parseOpenPackageElement(final XMLStreamReader xml, final Map<String, PackageInfo> packages)
-            throws XMLStreamException {
-        String pkg = null;
-        int cnt = xml.getAttributeCount();
-        for (int i = 0; i < cnt; i++) {
-            final String attrVal = xml.getAttributeValue(i);
-            switch (xml.getAttributeLocalName(i)) {
-                case "package" -> pkg = attrVal;
-                default -> throw unknownAttribute(xml, i);
-            }
-        }
-        if (pkg == null) {
-            throw missingAttribute(xml, "package");
-        }
-        if (xml.nextTag() != XMLStreamConstants.END_ELEMENT) {
-            throw unknownElement(xml);
-        }
-        if (packages.putIfAbsent(pkg, PackageInfo.OPEN) != null) {
-            throw new XMLStreamException("Duplicate package \"" + pkg + "\"", xml.getLocation());
         }
     }
 

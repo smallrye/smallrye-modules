@@ -39,7 +39,7 @@ public interface ModuleDescriptorLoader {
      *
      * @param extraAccesses extra accesses to add (must not be {@code null})
      */
-    static ModuleDescriptorLoader basic(Map<String, Map<String, PackageAccess>> extraAccesses) {
+    static ModuleDescriptorLoader basic(Map<String, Map<String, PackageAccess.Set>> extraAccesses) {
         return (moduleName, loaders) -> loadDescriptorBasic(moduleName, loaders, extraAccesses);
     }
 
@@ -48,7 +48,7 @@ public interface ModuleDescriptorLoader {
     }
 
     private static ModuleDescriptor loadDescriptorBasic(String moduleName, List<ResourceLoader> loaders,
-            Map<String, Map<String, PackageAccess>> extraAccesses) throws IOException {
+            Map<String, Map<String, PackageAccess.Set>> extraAccesses) throws IOException {
         for (ResourceLoader loader : loaders) {
             Resource resource = loader.findResource("module-info.class");
             if (resource != null) {

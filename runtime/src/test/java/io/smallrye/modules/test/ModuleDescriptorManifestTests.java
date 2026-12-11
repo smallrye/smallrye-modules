@@ -217,7 +217,7 @@ public final class ModuleDescriptorManifestTests {
                 .filter(d -> d.moduleName().equals("dep.a"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.OPEN, dep.packageAccesses().get("dep.a.internal"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), dep.packageAccesses().get("dep.a.internal"));
     }
 
     @Test
@@ -231,11 +231,11 @@ public final class ModuleDescriptorManifestTests {
                 .filter(d -> d.moduleName().equals("dep.a"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.EXPORTED, dep.packageAccesses().get("dep.a.internal"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), dep.packageAccesses().get("dep.a.internal"));
     }
 
     @Test
-    public void addOpensOverridesAddExports() throws IOException {
+    public void addOpensAndAddExportsCombined() throws IOException {
         Manifest mf = manifest(
                 "Automatic-Module-Name", "m",
                 "Dependencies", "dep.a",
@@ -246,7 +246,7 @@ public final class ModuleDescriptorManifestTests {
                 .filter(d -> d.moduleName().equals("dep.a"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.OPEN, dep.packageAccesses().get("dep.a.pkg"));
+        assertEquals(PackageAccess.Set.ofAll(), dep.packageAccesses().get("dep.a.pkg"));
     }
 
     // --- extraAccesses ---
@@ -256,13 +256,13 @@ public final class ModuleDescriptorManifestTests {
         Manifest mf = manifest(
                 "Automatic-Module-Name", "m",
                 "Dependencies", "dep.a");
-        Map<String, Map<String, PackageAccess>> extras = Map.of(
-                "dep.a", Map.of("dep.a.extra", PackageAccess.EXPORTED));
+        Map<String, Map<String, PackageAccess.Set>> extras = Map.of(
+                "dep.a", Map.of("dep.a.extra", PackageAccess.Set.of(PackageAccess.EXPORTED)));
         ModuleDescriptor desc = ModuleDescriptor.fromManifest(null, null, mf, List.of(), extras);
         Dependency dep = desc.dependencies().stream()
                 .filter(d -> d.moduleName().equals("dep.a"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.EXPORTED, dep.packageAccesses().get("dep.a.extra"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), dep.packageAccesses().get("dep.a.extra"));
     }
 }

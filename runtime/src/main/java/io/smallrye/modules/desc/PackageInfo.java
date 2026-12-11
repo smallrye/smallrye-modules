@@ -14,10 +14,10 @@ import io.smallrye.modules.impl.Util;
  */
 public final class PackageInfo {
 
-    private PackageInfo(PackageAccess packageAccess, Set<String> exportTargets, Set<String> openTargets) {
+    private PackageInfo(PackageAccess.Set packageAccess, Set<String> exportTargets, Set<String> openTargets) {
         Assert.checkNotNullParam("packageAccess", packageAccess);
-        exportTargets = packageAccess.isAtLeast(PackageAccess.EXPORTED) ? Set.of() : Set.copyOf(exportTargets);
-        openTargets = packageAccess.isAtLeast(PackageAccess.OPEN) ? Set.of() : Set.copyOf(openTargets);
+        exportTargets = packageAccess.contains(PackageAccess.EXPORTED) ? Set.of() : Set.copyOf(exportTargets);
+        openTargets = packageAccess.contains(PackageAccess.OPEN) ? Set.of() : Set.copyOf(openTargets);
         this.packageAccess = packageAccess;
         this.exportTargets = exportTargets;
         this.openTargets = openTargets;
@@ -26,55 +26,75 @@ public final class PackageInfo {
     /**
      * A private package with no export or open targets.
      */
-    public static final PackageInfo PRIVATE = new PackageInfo(PackageAccess.PRIVATE, Set.of(), Set.of());
+    public static final PackageInfo PRIVATE = new PackageInfo(PackageAccess.Set.of(), Set.of(), Set.of());
     /**
-     * An exported package with no additional open targets.
+     * A globally exported package with no additional open targets.
      */
-    public static final PackageInfo EXPORTED = new PackageInfo(PackageAccess.EXPORTED, Set.of(), Set.of());
+    public static final PackageInfo EXPORTED = new PackageInfo(PackageAccess.Set.of(PackageAccess.EXPORTED), Set.of(),
+            Set.of());
     /**
-     * A fully open package.
+     * A globally open (but not exported) package with no additional export targets.
      */
-    public static final PackageInfo OPEN = new PackageInfo(PackageAccess.OPEN, Set.of(), Set.of());
-    private final PackageAccess packageAccess;
+    public static final PackageInfo OPEN = new PackageInfo(PackageAccess.Set.of(PackageAccess.OPEN), Set.of(), Set.of());
+    /**
+     * A package that is both globally exported and globally open.
+     */
+    public static final PackageInfo EXPORTED_AND_OPEN = new PackageInfo(
+            PackageAccess.Set.of(PackageAccess.EXPORTED, PackageAccess.OPEN), Set.of(), Set.of());
+
+    private final PackageAccess.Set packageAccess;
     private final Set<String> exportTargets;
     private final Set<String> openTargets;
 
     /**
-     * {@return the canonical package info instance for the given access level (not {@code null})}
+     * {@return the canonical package info instance for the given access flag (not {@code null})}
      *
-     * @param access the access level (must not be {@code null})
+     * @param access the access flag (must not be {@code null})
      */
     public static PackageInfo forAccess(final PackageAccess access) {
         Assert.checkNotNullParam("access", access);
         return switch (access) {
-            case PRIVATE -> PRIVATE;
             case EXPORTED -> EXPORTED;
             case OPEN -> OPEN;
         };
     }
 
     /**
-     * {@return a package info with the given access level and targets, returning a canonical instance when possible
+     * {@return the canonical package info instance for the given access flag set (not {@code null})}
+     *
+     * @param access the access flag set (must not be {@code null})
+     */
+    public static PackageInfo forAccess(final PackageAccess.Set access) {
+        Assert.checkNotNullParam("access", access);
+        boolean exported = access.contains(PackageAccess.EXPORTED);
+        boolean open = access.contains(PackageAccess.OPEN);
+        if (exported && open) {
+            return EXPORTED_AND_OPEN;
+        } else if (exported) {
+            return EXPORTED;
+        } else if (open) {
+            return OPEN;
+        } else {
+            return PRIVATE;
+        }
+    }
+
+    /**
+     * {@return a package info with the given access flags and targets, returning a canonical instance when possible
      * (not {@code null})}
      *
-     * @param packageAccess the access level (must not be {@code null})
+     * @param packageAccess the access flags (must not be {@code null})
      * @param exportTargets the specific export targets (must not be {@code null})
      * @param openTargets the specific open targets (must not be {@code null})
      */
-    public static PackageInfo of(PackageAccess packageAccess, Set<String> exportTargets, Set<String> openTargets) {
+    public static PackageInfo of(PackageAccess.Set packageAccess, Set<String> exportTargets, Set<String> openTargets) {
         Assert.checkNotNullParam("packageAccess", packageAccess);
         Assert.checkNotNullParam("exportTargets", exportTargets);
         Assert.checkNotNullParam("openTargets", openTargets);
-        exportTargets = Set.copyOf(exportTargets);
-        openTargets = Set.copyOf(openTargets);
-        if (packageAccess.isAtLeast(PackageAccess.OPEN)) {
-            return OPEN;
-        } else if (openTargets.isEmpty()) {
-            if (packageAccess.isAtLeast(PackageAccess.EXPORTED)) {
-                return EXPORTED;
-            } else if (exportTargets.isEmpty()) {
-                return PRIVATE;
-            }
+        exportTargets = packageAccess.contains(PackageAccess.EXPORTED) ? Set.of() : Set.copyOf(exportTargets);
+        openTargets = packageAccess.contains(PackageAccess.OPEN) ? Set.of() : Set.copyOf(openTargets);
+        if (exportTargets.isEmpty() && openTargets.isEmpty()) {
+            return forAccess(packageAccess);
         }
         return new PackageInfo(packageAccess, exportTargets, openTargets);
     }
@@ -87,9 +107,9 @@ public final class PackageInfo {
     public PackageInfo mergedWith(PackageInfo other) {
         Assert.checkNotNullParam("other", other);
         return of(
-                PackageAccess.max(packageAccess(), other.packageAccess()),
-                Util.merge(exportTargets(), other.exportTargets()),
-                Util.merge(openTargets(), other.openTargets()));
+                packageAccess.mergedWith(other.packageAccess),
+                Util.merge(exportTargets, other.exportTargets),
+                Util.merge(openTargets, other.openTargets));
     }
 
     /**
@@ -103,17 +123,26 @@ public final class PackageInfo {
     }
 
     /**
-     * {@return a package info with an access level that is at least as permissive as the given level (not {@code null})}
+     * {@return a package info with the given access flag added (not {@code null})}
      *
-     * @param newAccess the minimum access level (must not be {@code null})
+     * @param access the access flag to add (must not be {@code null})
      */
-    public PackageInfo withAccessAtLeast(PackageAccess newAccess) {
-        Assert.checkNotNullParam("newAccess", newAccess);
-        return packageAccess().isAtLeast(newAccess) ? this
-                : of(
-                        newAccess,
-                        exportTargets,
-                        openTargets);
+    public PackageInfo withAddedAccess(PackageAccess access) {
+        Assert.checkNotNullParam("access", access);
+        return packageAccess.contains(access) ? this
+                : of(packageAccess.with(access), exportTargets, openTargets);
+    }
+
+    /**
+     * {@return a package info with the given access flags added (not {@code null})}
+     *
+     * @param access the access flags to add (must not be {@code null})
+     */
+    public PackageInfo withAddedAccess(PackageAccess.Set access) {
+        Assert.checkNotNullParam("access", access);
+        PackageAccess.Set merged = packageAccess.mergedWith(access);
+        return merged.equals(packageAccess) ? this
+                : of(merged, exportTargets, openTargets);
     }
 
     /**
@@ -123,11 +152,8 @@ public final class PackageInfo {
      */
     public PackageInfo withExportTargets(final Set<String> exportTargets) {
         Assert.checkNotNullParam("exportTargets", exportTargets);
-        return exportTargets().containsAll(exportTargets) ? this
-                : of(
-                        packageAccess(),
-                        Util.merge(exportTargets(), exportTargets),
-                        openTargets());
+        return packageAccess.contains(PackageAccess.EXPORTED) || this.exportTargets.containsAll(exportTargets) ? this
+                : of(packageAccess, Util.merge(this.exportTargets, exportTargets), openTargets);
     }
 
     /**
@@ -137,17 +163,28 @@ public final class PackageInfo {
      */
     public PackageInfo withOpenTargets(final Set<String> openTargets) {
         Assert.checkNotNullParam("openTargets", openTargets);
-        return openTargets().containsAll(openTargets) ? this
-                : of(
-                        packageAccess(),
-                        exportTargets(),
-                        Util.merge(openTargets(), openTargets));
+        return packageAccess.contains(PackageAccess.OPEN) || this.openTargets.containsAll(openTargets) ? this
+                : of(packageAccess, exportTargets, Util.merge(this.openTargets, openTargets));
     }
 
     /**
-     * {@return the access level of this package (not {@code null})}
+     * {@return {@code true} if this package is globally exported}
      */
-    public PackageAccess packageAccess() {
+    public boolean isExported() {
+        return packageAccess.contains(PackageAccess.EXPORTED);
+    }
+
+    /**
+     * {@return {@code true} if this package is globally open}
+     */
+    public boolean isOpen() {
+        return packageAccess.contains(PackageAccess.OPEN);
+    }
+
+    /**
+     * {@return the access flags of this package (not {@code null})}
+     */
+    public PackageAccess.Set packageAccess() {
         return packageAccess;
     }
 

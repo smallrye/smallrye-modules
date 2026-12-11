@@ -22,7 +22,7 @@ public final class Dependency {
     private final String moduleName;
     private final Modifier.Set modifiers;
     private final Optional<ModuleLoader> moduleLoader;
-    private final Map<String, PackageAccess> packageAccesses;
+    private final Map<String, PackageAccess.Set> packageAccesses;
 
     private Dependency(Builder builder) {
         moduleName = Assert.checkNotNullParam("moduleName", builder.moduleName);
@@ -55,7 +55,7 @@ public final class Dependency {
     /**
      * {@return the extra package accesses for this dependency (not {@code null})}
      */
-    public Map<String, PackageAccess> packageAccesses() {
+    public Map<String, PackageAccess.Set> packageAccesses() {
         return packageAccesses;
     }
 
@@ -64,7 +64,7 @@ public final class Dependency {
      *
      * @param packageAccesses additional package accesses (must not be {@code null})
      */
-    public Dependency withAdditionalPackageAccesses(Map<String, PackageAccess> packageAccesses) {
+    public Dependency withAdditionalPackageAccesses(Map<String, PackageAccess.Set> packageAccesses) {
         Assert.checkNotNullParam("packageAccesses", packageAccesses);
         return new Builder(this)
                 .addPackageAccesses(packageAccesses)
@@ -95,8 +95,8 @@ public final class Dependency {
             mergedLoader = dependency.moduleLoader;
         }
         Modifier.Set mergedModifiers = modifiers.mergedWith(dependency.modifiers);
-        Map<String, PackageAccess> mergedPackageAccesses = Util.merge(packageAccesses, dependency.packageAccesses,
-                PackageAccess::max);
+        Map<String, PackageAccess.Set> mergedPackageAccesses = Util.merge(packageAccesses, dependency.packageAccesses,
+                PackageAccess.Set::mergedWith);
         if (modifiers.equals(mergedModifiers) && moduleLoader.equals(mergedLoader)
                 && packageAccesses.equals(mergedPackageAccesses)) {
             return this;
@@ -547,7 +547,7 @@ public final class Dependency {
         // null until a modifier operation occurs, so mergeModifiers on a fresh builder preserves SYNTHETIC
         private Modifier.Set modifiers;
         private Optional<ModuleLoader> moduleLoader;
-        private Map<String, PackageAccess> packageAccesses;
+        private Map<String, PackageAccess.Set> packageAccesses;
 
         private Builder() {
             modifiers = null;
@@ -632,29 +632,42 @@ public final class Dependency {
         }
 
         /**
-         * Add a package access entry, merging with any existing entry via {@link PackageAccess#max}.
+         * Add a package access flag, merging with any existing flags via {@link PackageAccess.Set#mergedWith}.
          *
          * @param packageName the package name (must not be {@code null})
-         * @param access the access level (must not be {@code null})
+         * @param access the access flag (must not be {@code null})
          * @return this builder (not {@code null})
          */
         public Builder addPackageAccess(String packageName, PackageAccess access) {
             Assert.checkNotNullParam("packageName", packageName);
             Assert.checkNotNullParam("access", access);
+            return addPackageAccess(packageName, PackageAccess.Set.of(access));
+        }
+
+        /**
+         * Add package access flags, merging with any existing flags via {@link PackageAccess.Set#mergedWith}.
+         *
+         * @param packageName the package name (must not be {@code null})
+         * @param access the access flag set (must not be {@code null})
+         * @return this builder (not {@code null})
+         */
+        public Builder addPackageAccess(String packageName, PackageAccess.Set access) {
+            Assert.checkNotNullParam("packageName", packageName);
+            Assert.checkNotNullParam("access", access);
             if (packageAccesses.isEmpty()) {
                 packageAccesses = new HashMap<>();
             }
-            packageAccesses.merge(packageName, access, PackageAccess::max);
+            packageAccesses.merge(packageName, access, PackageAccess.Set::mergedWith);
             return this;
         }
 
         /**
-         * Add multiple package access entries, merging each with any existing entry via {@link PackageAccess#max}.
+         * Add multiple package access entries, merging each with any existing entry via {@link PackageAccess.Set#mergedWith}.
          *
          * @param packageAccesses the package accesses to add (must not be {@code null})
          * @return this builder (not {@code null})
          */
-        public Builder addPackageAccesses(Map<String, PackageAccess> packageAccesses) {
+        public Builder addPackageAccesses(Map<String, PackageAccess.Set> packageAccesses) {
             Assert.checkNotNullParam("packageAccesses", packageAccesses);
             packageAccesses.forEach(this::addPackageAccess);
             return this;
@@ -666,7 +679,7 @@ public final class Dependency {
          * @param packageAccesses the replacement package accesses (must not be {@code null})
          * @return this builder (not {@code null})
          */
-        public Builder setPackageAccesses(Map<String, PackageAccess> packageAccesses) {
+        public Builder setPackageAccesses(Map<String, PackageAccess.Set> packageAccesses) {
             Assert.checkNotNullParam("packageAccesses", packageAccesses);
             this.packageAccesses = packageAccesses.isEmpty() ? Map.of() : new HashMap<>(packageAccesses);
             return this;

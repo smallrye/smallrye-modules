@@ -270,7 +270,7 @@ public final class Launcher implements Runnable {
         args = List.copyOf(args);
         Iterator<String> iterator = args.iterator();
         List<Path> modulePath = null;
-        Map<String, Map<String, PackageAccess>> accesses = Map.of();
+        Map<String, Map<String, PackageAccess.Set>> accesses = Map.of();
         Mode mode = Mode.MODULE;
         boolean infoOnly = false;
         while (iterator.hasNext()) {
@@ -365,12 +365,10 @@ public final class Launcher implements Runnable {
                         accesses = new HashMap<>();
                     }
                     switch (argument) {
-                        // use putIfAbsent for exports so it doesn't override opens
-                        case "--add-exports" -> accesses.computeIfAbsent(moduleName, Util::newHashMap).putIfAbsent(packageName,
-                                PackageAccess.EXPORTED);
-                        // use put for opens so it always overrides exports
-                        case "--add-opens" ->
-                            accesses.computeIfAbsent(moduleName, Util::newHashMap).put(packageName, PackageAccess.OPEN);
+                        case "--add-exports" -> accesses.computeIfAbsent(moduleName, Util::newHashMap).merge(packageName,
+                                PackageAccess.Set.of(PackageAccess.EXPORTED), PackageAccess.Set::mergedWith);
+                        case "--add-opens" -> accesses.computeIfAbsent(moduleName, Util::newHashMap).merge(packageName,
+                                PackageAccess.Set.of(PackageAccess.OPEN), PackageAccess.Set::mergedWith);
                     }
                 }
                 default -> {
@@ -429,7 +427,7 @@ public final class Launcher implements Runnable {
      */
     public record Configuration(String launchName, Mode launchMode, boolean infoOnly, List<Path> modulePath,
             List<String> arguments,
-            Map<String, Map<String, PackageAccess>> accesses) {
+            Map<String, Map<String, PackageAccess.Set>> accesses) {
         /**
          * Construct a new instance.
          */

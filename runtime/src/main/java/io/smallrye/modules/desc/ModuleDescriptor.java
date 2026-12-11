@@ -1076,6 +1076,8 @@ public final class ModuleDescriptor {
      */
     public static ModuleDescriptor fromXml(BufferedReader br) throws IOException {
         XMLInputFactory xmlInputFactory = XMLInputFactory.newDefaultFactory();
+        xmlInputFactory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
+        xmlInputFactory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
         try {
             XMLStreamReader xml = xmlInputFactory.createXMLStreamReader(br);
             try (XMLCloser ignored = xml::close) {

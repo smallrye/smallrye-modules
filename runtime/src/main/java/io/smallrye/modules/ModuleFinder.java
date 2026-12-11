@@ -13,8 +13,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-import io.smallrye.common.resource.Resource;
-import io.smallrye.common.resource.ResourceLoader;
 import io.smallrye.modules.desc.ModuleDescriptor;
 
 /**
@@ -119,24 +117,7 @@ public interface ModuleFinder extends Closeable {
                                     throw new ModuleLoadException("Failed to read " + finalModuleXml, e);
                                 }
                             }
-                            for (ResourceLoader resourceLoader : loaders) {
-                                Resource resource;
-                                try {
-                                    resource = resourceLoader.findResource("module-info.class");
-                                    if (resource != null) {
-                                        return ModuleDescriptor.fromModuleInfo(resource, loaders);
-                                    }
-                                    resource = resourceLoader.findResource("module.xml");
-                                    if (resource != null) {
-                                        return ModuleDescriptor.fromXml(resource);
-                                    }
-                                } catch (NoSuchFileException | FileNotFoundException ignored) {
-                                    // just try the next one
-                                } catch (IOException e) {
-                                    throw new ModuleLoadException("Failed to load module descriptor", e);
-                                }
-                            }
-                            throw new ModuleLoadException("No JARs contain a module descriptor");
+                            return ModuleDescriptorLoader.basic().loadDescriptor(moduleName, loaders);
                         });
                     }
                 }

@@ -329,8 +329,7 @@ public class ModuleClassLoader extends ClassLoader {
      */
     @Override
     public final Enumeration<URL> getResources(final String name) throws IOException {
-        // todo: filter to exportable resources?
-        List<Resource> resources = loadResourcesDirect(name);
+        List<Resource> resources = getExportedResources(name, stackWalker.walk(callerFinder));
         Iterator<Resource> iterator = resources.iterator();
         return new Enumeration<URL>() {
             public boolean hasMoreElements() {
@@ -348,9 +347,8 @@ public class ModuleClassLoader extends ClassLoader {
      */
     @Override
     public final Stream<URL> resources(final String name) {
-        // todo: filter to exportable resources?
         try {
-            return loadResourcesDirect(name).stream().map(Resource::url);
+            return getExportedResources(name, stackWalker.walk(callerFinder)).stream().map(Resource::url);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

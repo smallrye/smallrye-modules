@@ -219,14 +219,18 @@ public class ModuleClassLoader extends ClassLoader {
     @Override
     protected final Class<?> loadClass(final String name, final boolean resolve) throws ClassNotFoundException {
         if (name.startsWith("[")) {
-            return loadClassFromDescriptor(name, 0);
+            return loadClassFromDescriptor(name, 0, resolve);
         }
         String binaryName = name.replace('/', '.');
         String packageName = Util.packageName(binaryName);
         if (packageName.isEmpty() || linkNew().packages().containsKey(packageName)) {
             // force full linkage
             linkPackages();
-            return loadClassDirect(name);
+            Class<?> loaded = loadClassDirect(binaryName);
+            if (resolve) {
+                resolveClass(loaded);
+            }
+            return loaded;
         }
         Module bootModule = bootModuleIndex.get(packageName);
         if (bootModule == javaBase) {
@@ -1176,18 +1180,34 @@ public class ModuleClassLoader extends ClassLoader {
         return new MemoryResource("module-info.class", bytes);
     }
 
-    private Class<?> loadClassFromDescriptor(String descriptor, int idx) throws ClassNotFoundException {
+    private Class<?> loadClassFromDescriptor(String descriptor, int idx, boolean resolve) throws ClassNotFoundException {
+        if (idx >= descriptor.length()) {
+            throw new ClassNotFoundException("Invalid descriptor: " + descriptor);
+        }
         return switch (descriptor.charAt(idx)) {
-            case 'B' -> byte.class;
-            case 'C' -> char.class;
-            case 'D' -> double.class;
-            case 'F' -> float.class;
-            case 'I' -> int.class;
-            case 'J' -> long.class;
-            case 'L' -> loadClass(descriptor.substring(idx + 1, descriptor.length() - 1));
-            case 'S' -> short.class;
-            case 'Z' -> boolean.class;
-            case '[' -> loadClassFromDescriptor(descriptor, idx + 1).arrayType();
+            case 'B', 'C', 'D', 'F', 'I', 'J', 'S', 'Z' -> {
+                if (idx + 1 != descriptor.length()) {
+                    throw new ClassNotFoundException("Invalid descriptor: " + descriptor);
+                }
+                yield switch (descriptor.charAt(idx)) {
+                    case 'B' -> byte.class;
+                    case 'C' -> char.class;
+                    case 'D' -> double.class;
+                    case 'F' -> float.class;
+                    case 'I' -> int.class;
+                    case 'J' -> long.class;
+                    case 'S' -> short.class;
+                    case 'Z' -> boolean.class;
+                    default -> throw new AssertionError();
+                };
+            }
+            case 'L' -> {
+                if (idx + 2 >= descriptor.length() || descriptor.charAt(descriptor.length() - 1) != ';') {
+                    throw new ClassNotFoundException("Invalid descriptor: " + descriptor);
+                }
+                yield loadClass(descriptor.substring(idx + 1, descriptor.length() - 1), resolve);
+            }
+            case '[' -> loadClassFromDescriptor(descriptor, idx + 1, resolve).arrayType();
             default -> throw new ClassNotFoundException("Invalid descriptor: " + descriptor);
         };
     }

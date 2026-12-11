@@ -26,7 +26,7 @@ public final class Dependency {
 
     private Dependency(Builder builder) {
         moduleName = Assert.checkNotNullParam("moduleName", builder.moduleName);
-        modifiers = builder.modifiers;
+        modifiers = builder.modifiers == null ? Modifier.Set.of() : builder.modifiers;
         moduleLoader = builder.moduleLoader;
         packageAccesses = Map.copyOf(builder.packageAccesses);
     }
@@ -544,12 +544,13 @@ public final class Dependency {
      */
     public static final class Builder {
         private String moduleName;
+        // null until a modifier operation occurs, so mergeModifiers on a fresh builder preserves SYNTHETIC
         private Modifier.Set modifiers;
         private Optional<ModuleLoader> moduleLoader;
         private Map<String, PackageAccess> packageAccesses;
 
         private Builder() {
-            modifiers = Modifier.Set.of();
+            modifiers = null;
             moduleLoader = Optional.empty();
             packageAccesses = Map.of();
         }
@@ -579,7 +580,8 @@ public final class Dependency {
          * @return this builder (not {@code null})
          */
         public Builder addModifier(Modifier modifier) {
-            this.modifiers = this.modifiers.with(Assert.checkNotNullParam("modifier", modifier));
+            Assert.checkNotNullParam("modifier", modifier);
+            this.modifiers = this.modifiers == null ? Modifier.Set.of(modifier) : this.modifiers.with(modifier);
             return this;
         }
 
@@ -590,7 +592,8 @@ public final class Dependency {
          * @return this builder (not {@code null})
          */
         public Builder removeModifier(Modifier modifier) {
-            this.modifiers = this.modifiers.without(Assert.checkNotNullParam("modifier", modifier));
+            Assert.checkNotNullParam("modifier", modifier);
+            this.modifiers = this.modifiers == null ? Modifier.Set.of() : this.modifiers.without(modifier);
             return this;
         }
 
@@ -601,7 +604,8 @@ public final class Dependency {
          * @return this builder (not {@code null})
          */
         public Builder mergeModifiers(Modifier.Set modifiers) {
-            this.modifiers = this.modifiers.mergedWith(Assert.checkNotNullParam("modifiers", modifiers));
+            Assert.checkNotNullParam("modifiers", modifiers);
+            this.modifiers = this.modifiers == null ? modifiers : this.modifiers.mergedWith(modifiers);
             return this;
         }
 

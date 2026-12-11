@@ -85,7 +85,7 @@ public final class Dependency {
         }
         Optional<ModuleLoader> mergedLoader;
         if (moduleLoader.isPresent()) {
-            if (dependency.moduleLoader.isPresent()) {
+            if (dependency.moduleLoader.isPresent() && !moduleLoader.equals(dependency.moduleLoader)) {
                 throw new IllegalArgumentException("This dependency (on " + moduleName
                         + ") and the dependency to merge specify conflicting module loaders");
             } else {

@@ -1423,5 +1423,8 @@ public class ModuleClassLoader extends ClassLoader {
     private static final Logger log = Logger.getLogger(ModuleClassLoader.class.getModule().getName());
     private static final StackWalker stackWalker = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
     private static final Function<Stream<StackWalker.StackFrame>, Class<?>> callerFinder = s -> s
-            .map(StackWalker.StackFrame::getDeclaringClass).filter(c -> c.getClassLoader() != null).findFirst().orElse(null);
+            .map(StackWalker.StackFrame::getDeclaringClass)
+            .filter(c -> c != ModuleClassLoader.class && c.getClassLoader() != null)
+            .findFirst()
+            .orElse(null);
 }

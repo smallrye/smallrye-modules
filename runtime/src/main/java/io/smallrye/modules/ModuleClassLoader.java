@@ -1194,7 +1194,7 @@ public class ModuleClassLoader extends ClassLoader {
 
     private Class<?> defineOrGetClass(final String binaryName, final Resource resource, final ProtectionDomain pd)
             throws IOException {
-        return defineOrGetClass(binaryName, resource.asBuffer(), pd);
+        return defineOrGetClass(binaryName, resource.asBuffer().duplicate(), pd);
     }
 
     private Class<?> defineOrGetClass(final String binaryName, final ByteBuffer buffer, final ProtectionDomain pd) {

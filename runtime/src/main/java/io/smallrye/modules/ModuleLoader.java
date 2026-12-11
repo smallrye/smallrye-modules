@@ -64,6 +64,7 @@ public class ModuleLoader implements Closeable {
                 loaded = tryDefineModule(moduleName, foundModule.loaderOpeners(), foundModule.descriptorLoader());
                 if (loaded == null) {
                     loaded = findDefinedModule(moduleName);
+                    checkClosed();
                 }
             }
         }
@@ -146,6 +147,7 @@ public class ModuleLoader implements Closeable {
         lock.lock();
         DefinedModule dm;
         try {
+            checkClosed();
             if (loadedModules.containsKey(moduleName)) {
                 return null;
             }
@@ -180,16 +182,13 @@ public class ModuleLoader implements Closeable {
         }
         IOException ioe = null;
         for (DefinedModule definedModule : definedModules) {
-            if (definedModule instanceof DefinedModule.Loaded loaded) {
-                ModuleClassLoader loader = loaded.moduleClassLoader(this);
-                try {
-                    loader.close();
-                } catch (Throwable t) {
-                    if (ioe == null) {
-                        ioe = new IOException("Error while closing module loader " + this, t);
-                    } else {
-                        ioe.addSuppressed(t);
-                    }
+            try {
+                definedModule.close(this);
+            } catch (Throwable t) {
+                if (ioe == null) {
+                    ioe = new IOException("Error while closing module loader " + this, t);
+                } else {
+                    ioe.addSuppressed(t);
                 }
             }
         }

@@ -1,5 +1,6 @@
 package io.smallrye.modules;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -80,7 +81,7 @@ abstract class DefinedModule {
                             moduleLoader.replace(this, result);
                         } catch (Throwable t) {
                             ModuleLoadException mle = new ModuleLoadException(
-                                    "Failed to load module descriptor for for " + moduleName, t);
+                                    "Failed to load module descriptor for " + moduleName, t);
                             for (int j = cnt - 1; j >= 0; j--) {
                                 try {
                                     loaders.get(j).close();
@@ -91,7 +92,7 @@ abstract class DefinedModule {
                             throw mle;
                         }
                     }
-                } catch (Exception t) {
+                } catch (Throwable t) {
                     moduleLoader.replace(this, this.result = new Failed(t));
                     throw t;
                 } finally {
@@ -99,6 +100,23 @@ abstract class DefinedModule {
                 }
             }
             return result.moduleClassLoader(moduleLoader);
+        }
+
+        void close(final ModuleLoader moduleLoader) throws IOException {
+            DefinedModule result = this.result;
+            if (result == null) {
+                ReentrantLock lock = loadLock;
+                lock.lock();
+                try {
+                    result = this.result;
+                    if (result == null) {
+                        this.result = result = Closed.INSTANCE;
+                    }
+                } finally {
+                    lock.unlock();
+                }
+            }
+            result.close(moduleLoader);
         }
     }
 
@@ -112,12 +130,16 @@ abstract class DefinedModule {
         ModuleClassLoader moduleClassLoader(ModuleLoader ignored) {
             return moduleClassLoader;
         }
+
+        void close(final ModuleLoader ignored) throws IOException {
+            moduleClassLoader.close();
+        }
     }
 
     static final class Failed extends DefinedModule {
-        private final Exception cause;
+        private final Throwable cause;
 
-        Failed(final Exception cause) {
+        Failed(final Throwable cause) {
             this.cause = cause;
         }
 
@@ -126,5 +148,19 @@ abstract class DefinedModule {
         }
     }
 
+    static final class Closed extends DefinedModule {
+        static final Closed INSTANCE = new Closed();
+
+        private Closed() {
+        }
+
+        ModuleClassLoader moduleClassLoader(final ModuleLoader moduleLoader) {
+            throw new IllegalStateException(moduleLoader + " is closed");
+        }
+    }
+
     abstract ModuleClassLoader moduleClassLoader(ModuleLoader moduleLoader);
+
+    void close(ModuleLoader ignored) throws IOException {
+    }
 }

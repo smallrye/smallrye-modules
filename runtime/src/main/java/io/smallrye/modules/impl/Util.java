@@ -66,7 +66,7 @@ public final class Util {
 
     public static String autoModuleName(TextIter iter) {
         StringBuilder sb = new StringBuilder(iter.text().length());
-        boolean dot = false;
+        boolean dot = true;
         while (iter.hasNext()) {
             // parse each "word"; the first numeric is a version
             if (Character.isLetter(iter.peekNext())) {
@@ -75,7 +75,7 @@ public final class Util {
                     sb.appendCodePoint(iter.next());
                 } while (iter.hasNext() && Character.isLetterOrDigit(iter.peekNext()));
             } else if (Character.isDigit(iter.peekNext())) {
-                if (dot) {
+                if (dot && !sb.isEmpty()) {
                     // delete dot from string
                     sb.setLength(sb.length() - 1);
                 }
@@ -91,6 +91,9 @@ public final class Util {
             }
         }
         // no version
+        if (dot && !sb.isEmpty()) {
+            sb.setLength(sb.length() - 1);
+        }
         return sb.toString();
     }
 
@@ -177,6 +180,12 @@ public final class Util {
         } else {
             return List.of();
         }
+    }
+
+    public static <K1, K2, V> Map<K1, Map<K2, V>> duplicateMutable(Map<K1, Map<K2, V>> input) {
+        HashMap<K1, Map<K2, V>> newMap = new HashMap<>();
+        input.forEach((k, v) -> newMap.put(k, new HashMap<>(v)));
+        return newMap;
     }
 
     public static <E, R> Iterator<R> mapped(Iterator<E> orig, Function<E, R> mapper) {

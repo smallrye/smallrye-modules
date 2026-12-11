@@ -30,7 +30,6 @@ import java.util.function.BiFunction;
 import java.util.jar.Attributes.Name;
 import java.util.jar.Manifest;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
@@ -735,7 +734,7 @@ public final class ModuleDescriptor {
             Resource moduleInfo,
             List<ResourceLoader> resourceLoaders,
             Map<String, Map<String, PackageAccess>> extraAccesses) throws IOException {
-        final Map<String, Map<String, PackageAccess>> modifiedExtraAccesses = new HashMap<>(extraAccesses);
+        final Map<String, Map<String, PackageAccess>> modifiedExtraAccesses = Util.duplicateMutable(extraAccesses);
         ClassModel classModel;
         try (InputStream is = moduleInfo.openStream()) {
             classModel = ClassFile.of().parse(is.readAllBytes());
@@ -756,28 +755,31 @@ public final class ModuleDescriptor {
             RuntimeInvisibleAnnotationsAttribute a = ria.get();
             for (Annotation ann : a.annotations()) {
                 switch (ann.className().stringValue()) {
-                    case "io.smallrye.common.annotation.AddExports", "io.smallrye.common.annotation.AddOpens" ->
+                    case "Lio/smallrye/common/annotation/AddExports;",
+                            "Lio/smallrye/common/annotation/AddOpens;" ->
                         processAccessAnnotation(ann, modifiedExtraAccesses);
-                    case "io.smallrye.common.annotation.AddExports$List",
-                            "io.smallrye.common.annotation.AddOpens$List" -> {
+                    case "Lio/smallrye/common/annotation/AddExports$List;",
+                            "Lio/smallrye/common/annotation/AddOpens$List;" -> {
                         for (AnnotationElement element : ann.elements()) {
                             if (element.name().stringValue().equals("value")) {
-                                OfArray val = (OfArray) element.value();
-                                for (AnnotationValue value : val.values()) {
-                                    processAccessAnnotation(((OfAnnotation) value).annotation(),
-                                            modifiedExtraAccesses);
+                                if (element.value() instanceof OfArray val) {
+                                    for (AnnotationValue value : val.values()) {
+                                        if (value instanceof OfAnnotation ofAnn) {
+                                            processAccessAnnotation(ofAnn.annotation(), modifiedExtraAccesses);
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    case "io.smallrye.common.annotation.NativeAccess" -> mods = mods.with(Modifier.NATIVE_ACCESS);
+                    case "Lio/smallrye/common/annotation/NativeAccess;" -> mods = mods.with(Modifier.NATIVE_ACCESS);
                 }
             }
         }
         Map<String, PackageInfo> packagesMap = new HashMap<>();
         for (ModuleOpenInfo moduleOpenInfo : ma.opens()) {
             String packageName = moduleOpenInfo.openedPackage().name().stringValue().replace('/', '.').intern();
-            packagesMap.put(packageName, open ? PackageInfo.OPEN
+            packagesMap.put(packageName, open || moduleOpenInfo.opensTo().isEmpty() ? PackageInfo.OPEN
                     : PackageInfo.of(
                             PackageAccess.PRIVATE,
                             Set.of(),
@@ -863,9 +865,17 @@ public final class ModuleDescriptor {
         List<String> packages = null;
         for (AnnotationElement element : ann.elements()) {
             switch (element.name().stringValue()) {
-                case "module" -> moduleName = ((OfString) element.value()).stringValue();
-                case "packages" -> packages = ((OfArray) element.value()).values().stream()
-                        .map(OfString.class::cast).map(OfString::stringValue).toList();
+                case "module" -> {
+                    if (element.value() instanceof OfString val) {
+                        moduleName = val.stringValue();
+                    }
+                }
+                case "packages" -> {
+                    if (element.value() instanceof OfArray val) {
+                        packages = val.values().stream().filter(OfString.class::isInstance)
+                                .map(OfString.class::cast).map(OfString::stringValue).toList();
+                    }
+                }
             }
         }
         if (moduleName == null || moduleName.equals("ALL-UNNAMED") || packages == null) {
@@ -874,13 +884,13 @@ public final class ModuleDescriptor {
         }
         switch (ann.className().stringValue()) {
             // override all
-            case "io.smallrye.common.annotation.AddOpens" -> {
+            case "Lio/smallrye/common/annotation/AddOpens;" -> {
                 for (String pn : packages) {
                     modifiedExtraAccesses.computeIfAbsent(moduleName, Util::newHashMap).put(pn, PackageAccess.OPEN);
                 }
             }
             // do not override OPEN
-            case "io.smallrye.common.annotation.AddExports" -> {
+            case "Lio/smallrye/common/annotation/AddExports;" -> {
                 for (String pn : packages) {
                     modifiedExtraAccesses.computeIfAbsent(moduleName, Util::newHashMap).putIfAbsent(pn, PackageAccess.EXPORTED);
                 }
@@ -930,53 +940,64 @@ public final class ModuleDescriptor {
                 .isEmpty();
         String mainClass = mainAttributes.getValue(Name.MAIN_CLASS);
         String depString = mainAttributes.getValue("Dependencies");
-        Map<String, Set<String>> addOpens = parseManifestAdd(mainAttributes.getValue("Add-Opens"));
-        Map<String, Set<String>> addExports = parseManifestAdd(mainAttributes.getValue("Add-Exports"));
+        String addOpensStr = mainAttributes.getValue("Add-Opens");
+        String addExportsStr = mainAttributes.getValue("Add-Exports");
+        Map<String, Map<String, PackageAccess>> allAccesses;
+        if (addOpensStr != null || addExportsStr != null) {
+            allAccesses = Util.duplicateMutable(extraAccesses);
+            parseManifestAdd(addOpensStr, PackageAccess.OPEN, allAccesses);
+            parseManifestAdd(addExportsStr, PackageAccess.EXPORTED, allAccesses);
+        } else {
+            allAccesses = extraAccesses;
+        }
 
         List<Dependency> dependencies = List.of();
+        boolean hasJavaBase = false;
         if (depString != null) {
             TextIter iter = TextIter.of(depString);
             iter.skipWhiteSpace();
             while (iter.hasNext()) {
                 String depName = dotName(iter);
-                Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES);
+                if (depName.equals("java.base")) {
+                    hasJavaBase = true;
+                }
+                Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES,
+                        Dependency.Modifier.LINKED, Dependency.Modifier.READ);
                 iter.skipWhiteSpace();
                 while (iter.hasNext()) {
                     if (iter.peekNext() == ',') {
                         // done with this dependency
+                        iter.next();
+                        iter.skipWhiteSpace();
                         break;
                     }
-                    if (iter.match("optional")) {
-                        mods = mods.with(Dependency.Modifier.OPTIONAL);
-                    } else if (iter.match("export")) {
-                        mods = mods.with(Dependency.Modifier.TRANSITIVE);
-                    } else {
-                        iter.skipUntil(cp -> Character.isWhitespace(cp) || cp == ',');
-                        iter.skipWhiteSpace();
+                    int start = iter.position();
+                    iter.skipUntil(cp -> Character.isWhitespace(cp) || cp == ',');
+                    switch (iter.substring(start)) {
+                        case "optional" -> mods = mods.with(Dependency.Modifier.OPTIONAL);
+                        case "export" -> mods = mods.with(Dependency.Modifier.TRANSITIVE);
+                        // else ignored
                     }
-                    // else ignored
-                }
-                Map<String, PackageAccess> accesses;
-                if (addOpens.containsKey(depName) || addExports.containsKey(depName)
-                        || extraAccesses.containsKey(depName)) {
-                    accesses = Stream.concat(
-                            Stream.concat(
-                                    addExports.getOrDefault(depName, Set.of()).stream()
-                                            .map(pkg -> Map.entry(pkg, PackageAccess.EXPORTED)),
-                                    addOpens.getOrDefault(depName, Set.of()).stream()
-                                            .map(pkg -> Map.entry(pkg, PackageAccess.OPEN))),
-                            extraAccesses.getOrDefault(depName, Map.of()).entrySet().stream())
-                            .collect(Collectors.toUnmodifiableMap(Entry::getKey, Entry::getValue, PackageAccess::max));
-                } else {
-                    accesses = Map.of();
+                    iter.skipWhiteSpace();
                 }
                 if (dependencies.isEmpty()) {
                     dependencies = new ArrayList<>();
                 }
                 dependencies.add(Dependency.builder(depName)
                         .mergeModifiers(mods)
-                        .addPackageAccesses(accesses)
+                        .addPackageAccesses(allAccesses.getOrDefault(depName, Map.of()))
                         .build());
+            }
+        }
+        if (!hasJavaBase) {
+            Map<String, PackageAccess> jbAccesses = allAccesses.get("java.base");
+            if (jbAccesses != null && !jbAccesses.isEmpty()) {
+                Dependency javaBaseDep = Dependency.JAVA_BASE.withAdditionalPackageAccesses(jbAccesses);
+                if (dependencies.isEmpty()) {
+                    dependencies = List.of(javaBaseDep);
+                } else {
+                    dependencies.add(javaBaseDep);
+                }
             }
         }
         if (moduleName == null) {
@@ -1087,31 +1108,27 @@ public final class ModuleDescriptor {
         }
     }
 
-    private static <E> HashSet<E> newHashSet(Object ignored) {
-        return new HashSet<>();
-    }
-
-    private static Map<String, Set<String>> parseManifestAdd(String value) {
+    private static void parseManifestAdd(String value, PackageAccess access,
+            Map<String, Map<String, PackageAccess>> target) {
         if (value == null) {
-            return Map.of();
+            return;
         }
-        Map<String, Set<String>> map = Map.of();
         TextIter iter = TextIter.of(value);
         iter.skipWhiteSpace();
         while (iter.hasNext()) {
             String moduleName = dotName(iter);
+            if (!iter.hasNext()) {
+                throw new IllegalArgumentException(
+                        "Expected '/' at index %d of \"%s\"".formatted(Integer.valueOf(iter.position()), value));
+            }
             if (iter.peekNext() != '/') {
                 throw invalidChar(value, iter.peekNext(), iter.position());
             }
             iter.next(); // consume /
             String packageName = dotName(iter);
-            if (map.isEmpty()) {
-                map = new LinkedHashMap<>();
-            }
-            map.computeIfAbsent(moduleName, ModuleDescriptor::newHashSet).add(packageName);
+            target.computeIfAbsent(moduleName, Util::newHashMap).merge(packageName, access, PackageAccess::max);
             iter.skipWhiteSpace();
         }
-        return map;
     }
 
     private static IllegalArgumentException invalidChar(final String str, final int cp, final int idx) {
@@ -1120,6 +1137,10 @@ public final class ModuleDescriptor {
     }
 
     private static String dotName(TextIter iter) {
+        if (!iter.hasNext()) {
+            throw new IllegalArgumentException(
+                    "Expected identifier at index %d of \"%s\"".formatted(Integer.valueOf(iter.position()), iter.text()));
+        }
         int cp = iter.peekNext();
         if (Character.isJavaIdentifierStart(cp)) {
             int start = iter.position();
@@ -1607,7 +1628,8 @@ public final class ModuleDescriptor {
     }
 
     private static Dependency.Modifier.Set toModifiers(final Set<AccessFlag> accessFlags) {
-        Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES);
+        Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES,
+                Dependency.Modifier.LINKED, Dependency.Modifier.READ);
         for (AccessFlag accessFlag : accessFlags) {
             switch (accessFlag) {
                 case STATIC_PHASE -> mods = mods.with(Dependency.Modifier.OPTIONAL);

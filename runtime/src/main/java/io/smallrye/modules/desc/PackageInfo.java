@@ -129,7 +129,7 @@ public final class PackageInfo {
      * @param openTargets additional open targets (must not be {@code null})
      */
     public PackageInfo withOpenTargets(final Set<String> openTargets) {
-        return exportTargets().containsAll(openTargets) ? this
+        return openTargets().containsAll(openTargets) ? this
                 : of(
                         packageAccess(),
                         exportTargets(),

@@ -118,7 +118,7 @@ public final class BootClassLoader extends ClassLoader {
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
         if (name.startsWith("[")) {
-            return loadClassByDescriptor(name, false);
+            return loadClassByDescriptor(name, 0, resolve);
         }
         String binaryName = name.replace('/', '.');
         String packageName = packageName(binaryName);
@@ -138,18 +138,34 @@ public final class BootClassLoader extends ClassLoader {
         return clazz;
     }
 
-    private Class<?> loadClassByDescriptor(String name, boolean resolve) throws ClassNotFoundException {
-        return switch (name.charAt(0)) {
-            case 'B' -> byte.class;
-            case 'C' -> char.class;
-            case 'D' -> double.class;
-            case 'F' -> float.class;
-            case 'I' -> int.class;
-            case 'J' -> long.class;
-            case 'S' -> short.class;
-            case 'Z' -> boolean.class;
-            case '[' -> loadClassByDescriptor(name.substring(1), resolve).arrayType();
-            case 'L' -> loadClass(name.substring(0, name.length() - 1), resolve);
+    private Class<?> loadClassByDescriptor(String name, int idx, boolean resolve) throws ClassNotFoundException {
+        if (idx >= name.length()) {
+            throw new ClassNotFoundException(name);
+        }
+        return switch (name.charAt(idx)) {
+            case 'B', 'C', 'D', 'F', 'I', 'J', 'S', 'Z' -> {
+                if (idx + 1 != name.length()) {
+                    throw new ClassNotFoundException(name);
+                }
+                yield switch (name.charAt(idx)) {
+                    case 'B' -> byte.class;
+                    case 'C' -> char.class;
+                    case 'D' -> double.class;
+                    case 'F' -> float.class;
+                    case 'I' -> int.class;
+                    case 'J' -> long.class;
+                    case 'S' -> short.class;
+                    case 'Z' -> boolean.class;
+                    default -> throw new AssertionError();
+                };
+            }
+            case '[' -> loadClassByDescriptor(name, idx + 1, resolve).arrayType();
+            case 'L' -> {
+                if (idx + 2 >= name.length() || name.charAt(name.length() - 1) != ';') {
+                    throw new ClassNotFoundException(name);
+                }
+                yield loadClass(name.substring(idx + 1, name.length() - 1), resolve);
+            }
             default -> throw new ClassNotFoundException(name);
         };
     }

@@ -13,7 +13,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
@@ -84,7 +83,7 @@ public final class Launcher implements Runnable {
                 // we gave the name that we got from the finder
                 assert loaded != null;
                 bootModule = loaded.module();
-                mainClassName = jarFinder.descriptor().mainClass().orElseThrow(NoSuchElementException::new);
+                mainClassName = jarFinder.descriptor().mainClass().orElse(null);
             }
             case MODULE -> {
                 String moduleName;
@@ -105,7 +104,7 @@ public final class Launcher implements Runnable {
                     } else {
                         ModuleDescriptor descriptor = bootModule.getDescriptor();
                         if (descriptor != null) {
-                            mainClassName = descriptor.mainClass().orElseThrow(NoSuchElementException::new);
+                            mainClassName = descriptor.mainClass().orElse(null);
                         } else {
                             mainClassName = null;
                         }
@@ -128,7 +127,7 @@ public final class Launcher implements Runnable {
         try {
             Thread.currentThread().setContextClassLoader(bootModule.getClassLoader());
             try {
-                mainClass = bootModule.getClassLoader().loadClass(mainClassName);
+                mainClass = Class.forName(mainClassName, false, bootModule.getClassLoader());
             } catch (ClassNotFoundException e) {
                 throw new IllegalArgumentException("Failed to load main class", e);
             }
@@ -137,13 +136,9 @@ public final class Launcher implements Runnable {
                 mainMethod = MethodHandles.publicLookup().findStatic(mainClass, "main",
                         MethodType.methodType(void.class, String[].class));
             } catch (NoSuchMethodException e) {
-                System.err.printf("No main method found on %s", mainClass);
-                System.err.flush();
-                return;
+                throw new IllegalArgumentException("No main method found on " + mainClass, e);
             } catch (IllegalAccessException e) {
-                System.err.printf("Main method not accessible on %s", mainClass);
-                System.err.flush();
-                return;
+                throw new IllegalArgumentException("Main method not accessible on " + mainClass, e);
             }
             String[] argsArray = configuration.arguments.toArray(String[]::new);
             try {

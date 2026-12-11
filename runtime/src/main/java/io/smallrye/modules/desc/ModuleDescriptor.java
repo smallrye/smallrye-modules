@@ -340,7 +340,7 @@ public final class ModuleDescriptor {
             modifiers = old.modifiers;
             mainClass = old.mainClass;
             location = old.location;
-            if (old.dependencies.size() == 1) {
+            if (old.dependencies.size() == 1 && old.dependencies.get(0).equals(Dependency.JAVA_BASE)) {
                 dependencies = INITIAL_DEP_MAP;
             } else {
                 dependencies = new LinkedHashMap<>(old.dependencies.size() * 2);

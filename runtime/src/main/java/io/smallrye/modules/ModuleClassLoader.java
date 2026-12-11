@@ -1358,13 +1358,22 @@ public class ModuleClassLoader extends ClassLoader {
     }
 
     void forEachExportedPackage(Module toModule, Consumer<String> action) {
-        linkNew().packages().keySet().stream().filter(p -> isExported(p, toModule)).forEach(action);
+        LinkState.New state = linkNew();
+        if (state.modifiers().containsAny(ModuleDescriptor.Modifier.AUTOMATIC, ModuleDescriptor.Modifier.UNNAMED)) {
+            state.packages().keySet().forEach(action);
+        } else {
+            state.packages().keySet().stream().filter(p -> isExported(p, toModule)).forEach(action);
+        }
     }
 
     boolean isExported(String packageName, Module toModule) {
-        PackageInfo info = linkNew().packages().get(packageName);
+        LinkState.New state = linkNew();
+        PackageInfo info = state.packages().get(packageName);
         if (info == null) {
             return false;
+        }
+        if (state.modifiers().containsAny(ModuleDescriptor.Modifier.AUTOMATIC, ModuleDescriptor.Modifier.UNNAMED)) {
+            return true;
         }
         if (info.packageAccess().isAtLeast(PackageAccess.EXPORTED)) {
             return true;

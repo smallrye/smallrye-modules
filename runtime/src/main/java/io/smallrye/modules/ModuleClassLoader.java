@@ -187,10 +187,11 @@ public class ModuleClassLoader extends ClassLoader {
      * Searches the module's resource loaders for a native library with the given name.
      */
     protected String findLibrary(String libName) {
+        String mappedName = System.mapLibraryName(libName);
         for (ResourceLoader loader : linkDefined().resourceLoaders()) {
             Resource resource;
             try {
-                resource = loader.findResource(archName + "/" + libName);
+                resource = loader.findResource(archName + "/" + mappedName);
             } catch (IOException e) {
                 // not found
                 continue;

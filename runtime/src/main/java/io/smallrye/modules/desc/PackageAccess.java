@@ -2,6 +2,8 @@ package io.smallrye.modules.desc;
 
 import java.util.List;
 
+import io.smallrye.common.constraint.Assert;
+
 /**
  * The access level of a package.
  */
@@ -31,6 +33,7 @@ public enum PackageAccess {
      * @param other the access level to compare against (must not be {@code null})
      */
     public boolean isAtLeast(PackageAccess other) {
+        Assert.checkNotNullParam("other", other);
         return this.compareTo(other) >= 0;
     }
 
@@ -41,6 +44,8 @@ public enum PackageAccess {
      * @param access2 the second access level (must not be {@code null})
      */
     public static PackageAccess min(final PackageAccess access1, PackageAccess access2) {
+        Assert.checkNotNullParam("access1", access1);
+        Assert.checkNotNullParam("access2", access2);
         return values.get(Math.min(access1.ordinal(), access2.ordinal()));
     }
 
@@ -51,6 +56,8 @@ public enum PackageAccess {
      * @param access2 the second access level (must not be {@code null})
      */
     public static PackageAccess max(final PackageAccess access1, PackageAccess access2) {
+        Assert.checkNotNullParam("access1", access1);
+        Assert.checkNotNullParam("access2", access2);
         return values.get(Math.max(access1.ordinal(), access2.ordinal()));
     }
 }

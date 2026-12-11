@@ -30,7 +30,6 @@ import java.util.function.BiFunction;
 import java.util.jar.Attributes.Name;
 import java.util.jar.Manifest;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
@@ -941,15 +940,27 @@ public final class ModuleDescriptor {
                 .isEmpty();
         String mainClass = mainAttributes.getValue(Name.MAIN_CLASS);
         String depString = mainAttributes.getValue("Dependencies");
-        Map<String, Set<String>> addOpens = parseManifestAdd(mainAttributes.getValue("Add-Opens"));
-        Map<String, Set<String>> addExports = parseManifestAdd(mainAttributes.getValue("Add-Exports"));
+        String addOpensStr = mainAttributes.getValue("Add-Opens");
+        String addExportsStr = mainAttributes.getValue("Add-Exports");
+        Map<String, Map<String, PackageAccess>> allAccesses;
+        if (addOpensStr != null || addExportsStr != null) {
+            allAccesses = Util.duplicateMutable(extraAccesses);
+            parseManifestAdd(addOpensStr, PackageAccess.OPEN, allAccesses);
+            parseManifestAdd(addExportsStr, PackageAccess.EXPORTED, allAccesses);
+        } else {
+            allAccesses = extraAccesses;
+        }
 
         List<Dependency> dependencies = List.of();
+        boolean hasJavaBase = false;
         if (depString != null) {
             TextIter iter = TextIter.of(depString);
             iter.skipWhiteSpace();
             while (iter.hasNext()) {
                 String depName = dotName(iter);
+                if (depName.equals("java.base")) {
+                    hasJavaBase = true;
+                }
                 Dependency.Modifier.Set mods = Dependency.Modifier.Set.of(Dependency.Modifier.SERVICES,
                         Dependency.Modifier.LINKED, Dependency.Modifier.READ);
                 iter.skipWhiteSpace();
@@ -969,27 +980,24 @@ public final class ModuleDescriptor {
                     }
                     iter.skipWhiteSpace();
                 }
-                Map<String, PackageAccess> accesses;
-                if (addOpens.containsKey(depName) || addExports.containsKey(depName)
-                        || extraAccesses.containsKey(depName)) {
-                    accesses = Stream.concat(
-                            Stream.concat(
-                                    addExports.getOrDefault(depName, Set.of()).stream()
-                                            .map(pkg -> Map.entry(pkg, PackageAccess.EXPORTED)),
-                                    addOpens.getOrDefault(depName, Set.of()).stream()
-                                            .map(pkg -> Map.entry(pkg, PackageAccess.OPEN))),
-                            extraAccesses.getOrDefault(depName, Map.of()).entrySet().stream())
-                            .collect(Collectors.toUnmodifiableMap(Entry::getKey, Entry::getValue, PackageAccess::max));
-                } else {
-                    accesses = Map.of();
-                }
                 if (dependencies.isEmpty()) {
                     dependencies = new ArrayList<>();
                 }
                 dependencies.add(Dependency.builder(depName)
                         .mergeModifiers(mods)
-                        .addPackageAccesses(accesses)
+                        .addPackageAccesses(allAccesses.getOrDefault(depName, Map.of()))
                         .build());
+            }
+        }
+        if (!hasJavaBase) {
+            Map<String, PackageAccess> jbAccesses = allAccesses.get("java.base");
+            if (jbAccesses != null && !jbAccesses.isEmpty()) {
+                Dependency javaBaseDep = Dependency.JAVA_BASE.withAdditionalPackageAccesses(jbAccesses);
+                if (dependencies.isEmpty()) {
+                    dependencies = List.of(javaBaseDep);
+                } else {
+                    dependencies.add(javaBaseDep);
+                }
             }
         }
         if (moduleName == null) {
@@ -1100,15 +1108,11 @@ public final class ModuleDescriptor {
         }
     }
 
-    private static <E> HashSet<E> newHashSet(Object ignored) {
-        return new HashSet<>();
-    }
-
-    private static Map<String, Set<String>> parseManifestAdd(String value) {
+    private static void parseManifestAdd(String value, PackageAccess access,
+            Map<String, Map<String, PackageAccess>> target) {
         if (value == null) {
-            return Map.of();
+            return;
         }
-        Map<String, Set<String>> map = Map.of();
         TextIter iter = TextIter.of(value);
         iter.skipWhiteSpace();
         while (iter.hasNext()) {
@@ -1122,13 +1126,9 @@ public final class ModuleDescriptor {
             }
             iter.next(); // consume /
             String packageName = dotName(iter);
-            if (map.isEmpty()) {
-                map = new LinkedHashMap<>();
-            }
-            map.computeIfAbsent(moduleName, ModuleDescriptor::newHashSet).add(packageName);
+            target.computeIfAbsent(moduleName, Util::newHashMap).merge(packageName, access, PackageAccess::max);
             iter.skipWhiteSpace();
         }
-        return map;
     }
 
     private static IllegalArgumentException invalidChar(final String str, final int cp, final int idx) {

@@ -1113,6 +1113,10 @@ public final class ModuleDescriptor {
         iter.skipWhiteSpace();
         while (iter.hasNext()) {
             String moduleName = dotName(iter);
+            if (!iter.hasNext()) {
+                throw new IllegalArgumentException(
+                        "Expected '/' at index %d of \"%s\"".formatted(Integer.valueOf(iter.position()), value));
+            }
             if (iter.peekNext() != '/') {
                 throw invalidChar(value, iter.peekNext(), iter.position());
             }
@@ -1133,6 +1137,10 @@ public final class ModuleDescriptor {
     }
 
     private static String dotName(TextIter iter) {
+        if (!iter.hasNext()) {
+            throw new IllegalArgumentException(
+                    "Expected identifier at index %d of \"%s\"".formatted(Integer.valueOf(iter.position()), iter.text()));
+        }
         int cp = iter.peekNext();
         if (Character.isJavaIdentifierStart(cp)) {
             int start = iter.position();

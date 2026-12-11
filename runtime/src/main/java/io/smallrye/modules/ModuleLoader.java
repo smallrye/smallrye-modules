@@ -53,6 +53,7 @@ public class ModuleLoader implements Closeable {
      * @return the loaded module, or {@code null} if the module is not found by this loader
      */
     public LoadedModule loadModule(final String moduleName) {
+        Assert.checkNotNullParam("moduleName", moduleName);
         checkClosed();
         if (moduleName.equals("java.base")) {
             return loadedJavaBase;
@@ -71,7 +72,12 @@ public class ModuleLoader implements Closeable {
         return loaded == null ? null : LoadedModule.forModuleClassLoader(loaded);
     }
 
-    private void checkClosed() {
+    /**
+     * Check that this module loader has not been closed.
+     *
+     * @throws IllegalStateException if this module loader has been closed
+     */
+    protected final void checkClosed() {
         if (closed) {
             throw new IllegalStateException(this + " is closed");
         }
@@ -216,6 +222,7 @@ public class ModuleLoader implements Closeable {
      * @return the module loader (not {@code null})
      */
     public static ModuleLoader aggregate(String name, List<ModuleLoader> loaders) {
+        Assert.checkNotNullParam("loaders", loaders);
         List<ModuleLoader> copy = List.copyOf(loaders);
         return new ModuleLoader(name, ModuleFinder.EMPTY) {
             public LoadedModule loadModule(final String moduleName) {
@@ -266,8 +273,11 @@ public class ModuleLoader implements Closeable {
      * @return the module loader (not {@code null})
      */
     public static ModuleLoader forLayer(String name, ModuleLayer layer) {
+        Assert.checkNotNullParam("layer", layer);
         return new ModuleLoader(name, ModuleFinder.EMPTY) {
             public LoadedModule loadModule(final String moduleName) {
+                checkClosed();
+                Assert.checkNotNullParam("moduleName", moduleName);
                 return layer.findModule(moduleName).map(LoadedModule::forModule).orElse(null);
             }
         };

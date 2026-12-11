@@ -54,102 +54,131 @@ public final class Launcher implements Runnable {
         }
         ModuleFinder filesystemModuleFinder = ModuleFinder.fromFileSystem(configuration.modulePath());
         ModuleLoader loader = new DelegatingModuleLoader("init", filesystemModuleFinder, parent);
-        String launchName = configuration.launchName();
-        Module bootModule;
-        String mainClassName;
-        Class<?> mainClass;
-        switch (configuration.launchMode()) {
-            case JAR -> {
-                JarFileModuleFinder jarFinder;
-                try {
-                    Path launchPath = Path.of(launchName);
-                    JarFileResourceLoader rl = new JarFileResourceLoader(launchPath);
+        ModuleLoader jarLoader = null;
+        boolean closeOnExit = true;
+        try {
+            String launchName = configuration.launchName();
+            Module bootModule;
+            String mainClassName;
+            Class<?> mainClass;
+            switch (configuration.launchMode()) {
+                case JAR -> {
+                    JarFileModuleFinder jarFinder;
                     try {
-                        jarFinder = new JarFileModuleFinder(rl, launchPath.getFileName().toString(), configuration.accesses());
+                        Path launchPath = Path.of(launchName);
+                        JarFileResourceLoader rl = new JarFileResourceLoader(launchPath);
+                        try {
+                            Path fileName = launchPath.getFileName();
+                            jarFinder = new JarFileModuleFinder(rl, fileName == null ? "" : fileName.toString(),
+                                    configuration.accesses());
+                        } catch (Throwable t) {
+                            try {
+                                rl.close();
+                            } catch (Throwable t2) {
+                                t.addSuppressed(t2);
+                            }
+                            throw t;
+                        }
+                    } catch (IOException e) {
+                        throw new ModuleLoadException("Failed to open boot module JAR \"" + launchName + "\"", e);
+                    }
+                    try {
+                        jarLoader = new DelegatingModuleLoader("launcher", jarFinder, loader);
                     } catch (Throwable t) {
                         try {
-                            rl.close();
+                            jarFinder.close();
                         } catch (Throwable t2) {
                             t.addSuppressed(t2);
                         }
                         throw t;
                     }
-                } catch (IOException e) {
-                    throw new ModuleLoadException("Failed to open boot module JAR \"" + launchName + "\"", e);
+                    LoadedModule loaded = jarLoader.loadModule(jarFinder.descriptor().name());
+                    // we gave the name that we got from the finder
+                    assert loaded != null;
+                    bootModule = loaded.module();
+                    mainClassName = jarFinder.descriptor().mainClass().orElse(null);
                 }
-                ModuleLoader jarLoader = new DelegatingModuleLoader("launcher", jarFinder, loader);
-                LoadedModule loaded = jarLoader.loadModule(jarFinder.descriptor().name());
-                // we gave the name that we got from the finder
-                assert loaded != null;
-                bootModule = loaded.module();
-                mainClassName = jarFinder.descriptor().mainClass().orElse(null);
-            }
-            case MODULE -> {
-                String moduleName;
-                int idx = launchName.indexOf('/');
-                if (idx == -1) {
-                    moduleName = launchName;
-                } else {
-                    moduleName = launchName.substring(0, idx);
-                }
-                LoadedModule loaded = loader.loadModule(moduleName);
-                if (loaded == null) {
-                    throw new ModuleLoadException("Failed to locate boot module \"" + moduleName + "\"");
-                }
-                bootModule = loaded.module();
-                if (idx == -1) {
-                    if (loaded.classLoader() instanceof ModuleClassLoader mcl) {
-                        mainClassName = mcl.mainClassName();
+                case MODULE -> {
+                    String moduleName;
+                    int idx = launchName.indexOf('/');
+                    if (idx == -1) {
+                        moduleName = launchName;
                     } else {
-                        ModuleDescriptor descriptor = bootModule.getDescriptor();
-                        if (descriptor != null) {
-                            mainClassName = descriptor.mainClass().orElse(null);
-                        } else {
-                            mainClassName = null;
-                        }
+                        moduleName = launchName.substring(0, idx);
                     }
-                } else {
-                    mainClassName = launchName.substring(idx + 1);
+                    LoadedModule loaded = loader.loadModule(moduleName);
+                    if (loaded == null) {
+                        throw new ModuleLoadException("Failed to locate boot module \"" + moduleName + "\"");
+                    }
+                    bootModule = loaded.module();
+                    if (idx == -1) {
+                        if (loaded.classLoader() instanceof ModuleClassLoader mcl) {
+                            mainClassName = mcl.mainClassName();
+                        } else {
+                            ModuleDescriptor descriptor = bootModule.getDescriptor();
+                            if (descriptor != null) {
+                                mainClassName = descriptor.mainClass().orElse(null);
+                            } else {
+                                mainClassName = null;
+                            }
+                        }
+                    } else {
+                        mainClassName = launchName.substring(idx + 1);
+                    }
                 }
+                default -> throw new IllegalStateException();
             }
-            default -> throw new IllegalStateException();
-        }
-        if (configuration.infoOnly()) {
-            printModuleInfo(bootModule, new HashSet<>(), new HashSet<>(), "");
-            return;
-        }
-        if (mainClassName == null) {
-            throw new IllegalArgumentException("No main class found on boot module \"" + bootModule + "\"");
-        }
-        // programs which depend on TCCL are wrong; however, no reason to cause trouble over it
-        ClassLoader oldCl = Thread.currentThread().getContextClassLoader();
-        try {
-            Thread.currentThread().setContextClassLoader(bootModule.getClassLoader());
-            try {
-                mainClass = Class.forName(mainClassName, false, bootModule.getClassLoader());
-            } catch (ClassNotFoundException e) {
-                throw new IllegalArgumentException("Failed to load main class", e);
+            if (configuration.infoOnly()) {
+                printModuleInfo(bootModule, new HashSet<>(), new HashSet<>(), "");
+                return;
             }
-            MethodHandle mainMethod;
-            try {
-                mainMethod = MethodHandles.publicLookup().findStatic(mainClass, "main",
-                        MethodType.methodType(void.class, String[].class));
-            } catch (NoSuchMethodException e) {
-                throw new IllegalArgumentException("No main method found on " + mainClass, e);
-            } catch (IllegalAccessException e) {
-                throw new IllegalArgumentException("Main method not accessible on " + mainClass, e);
+            if (mainClassName == null) {
+                throw new IllegalArgumentException("No main class found on boot module \"" + bootModule + "\"");
             }
-            String[] argsArray = configuration.arguments.toArray(String[]::new);
+            // programs which depend on TCCL are wrong; however, no reason to cause trouble over it
+            ClassLoader oldCl = Thread.currentThread().getContextClassLoader();
             try {
-                //noinspection ConfusingArgumentToVarargsMethod
-                mainMethod.invokeExact(argsArray);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable t) {
-                throw new UndeclaredThrowableException(t);
+                Thread.currentThread().setContextClassLoader(bootModule.getClassLoader());
+                try {
+                    mainClass = Class.forName(mainClassName, false, bootModule.getClassLoader());
+                } catch (ClassNotFoundException e) {
+                    throw new IllegalArgumentException("Failed to load main class", e);
+                }
+                MethodHandle mainMethod;
+                try {
+                    mainMethod = MethodHandles.publicLookup().findStatic(mainClass, "main",
+                            MethodType.methodType(void.class, String[].class));
+                } catch (NoSuchMethodException e) {
+                    throw new IllegalArgumentException("No main method found on " + mainClass, e);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalArgumentException("Main method not accessible on " + mainClass, e);
+                }
+                String[] argsArray = configuration.arguments.toArray(String[]::new);
+                closeOnExit = false;
+                try {
+                    //noinspection ConfusingArgumentToVarargsMethod
+                    mainMethod.invokeExact(argsArray);
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable t) {
+                    throw new UndeclaredThrowableException(t);
+                }
+            } finally {
+                Thread.currentThread().setContextClassLoader(oldCl);
             }
         } finally {
-            Thread.currentThread().setContextClassLoader(oldCl);
+            if (closeOnExit) {
+                if (jarLoader != null) {
+                    try {
+                        jarLoader.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+                try {
+                    loader.close();
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 

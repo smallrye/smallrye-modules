@@ -78,9 +78,12 @@ public final class ModuleDescriptor {
     private final Map<String, PackageInfo> packages;
 
     private ModuleDescriptor(Builder builder) {
-        name = builder.name;
+        name = Assert.checkNotNullParam("name", builder.name);
         version = builder.version;
         modifiers = builder.modifiers;
+        if (modifiers.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+            throw new IllegalArgumentException("A module cannot be both automatic and unnamed");
+        }
         mainClass = builder.mainClass;
         location = builder.location;
         dependencies = List.copyOf(builder.dependencies.values());
@@ -367,7 +370,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setName(final String name) {
-            this.name = name;
+            this.name = Assert.checkNotNullParam("name", name);
             return this;
         }
 
@@ -378,7 +381,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setVersion(final Optional<String> version) {
-            this.version = version;
+            this.version = Assert.checkNotNullParam("version", version);
             return this;
         }
 
@@ -400,7 +403,11 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder addModifier(final Modifier modifier) {
-            this.modifiers = this.modifiers.with(Assert.checkNotNullParam("modifier", modifier));
+            Modifier.Set updated = this.modifiers.with(Assert.checkNotNullParam("modifier", modifier));
+            if (updated.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+                throw new IllegalArgumentException("A module cannot be both automatic and unnamed");
+            }
+            this.modifiers = updated;
             return this;
         }
 
@@ -422,7 +429,11 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder mergeModifiers(final Modifier.Set modifiers) {
-            this.modifiers = this.modifiers.mergedWith(Assert.checkNotNullParam("modifiers", modifiers));
+            Modifier.Set updated = this.modifiers.mergedWith(Assert.checkNotNullParam("modifiers", modifiers));
+            if (updated.containsAll(Modifier.AUTOMATIC, Modifier.UNNAMED)) {
+                throw new IllegalArgumentException("A module cannot be both automatic and unnamed");
+            }
+            this.modifiers = updated;
             return this;
         }
 
@@ -433,7 +444,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setMainClass(final String mainClass) {
-            this.mainClass = Optional.of(mainClass);
+            this.mainClass = Optional.of(Assert.checkNotNullParam("mainClass", mainClass));
             return this;
         }
 
@@ -444,7 +455,7 @@ public final class ModuleDescriptor {
          * @return this builder (not {@code null})
          */
         public Builder setMainClass(final Optional<String> mainClass) {
-            this.mainClass = mainClass;
+            this.mainClass = Assert.checkNotNullParam("mainClass", mainClass);
             return this;
         }
 
@@ -625,6 +636,7 @@ public final class ModuleDescriptor {
         public Builder addDiscoveredPackages(List<ResourceLoader> loaders,
                 BiFunction<String, PackageInfo, PackageInfo> packageFunction) throws IOException {
             Assert.checkNotNullParam("loaders", loaders);
+            Assert.checkNotNullParam("packageFunction", packageFunction);
             for (ResourceLoader loader : loaders) {
                 addDiscoveredPackages(loader, packageFunction);
             }
@@ -655,7 +667,11 @@ public final class ModuleDescriptor {
         public Builder addDiscoveredPackages(ResourceLoader loader,
                 BiFunction<String, PackageInfo, PackageInfo> packageFunction) throws IOException {
             Assert.checkNotNullParam("loader", loader);
-            searchPackages(loader.findResource("/"), packageFunction, new HashSet<>());
+            Assert.checkNotNullParam("packageFunction", packageFunction);
+            Resource root = loader.findResource("/");
+            if (root != null) {
+                searchPackages(root, packageFunction, new HashSet<>());
+            }
             return this;
         }
 

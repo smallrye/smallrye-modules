@@ -71,6 +71,7 @@ public class ModuleClassLoader extends ClassLoader {
         }
     }
 
+    private static final Module javaBase = Object.class.getModule();
     private static final Map<String, Module> bootModuleIndex;
 
     static {
@@ -226,25 +227,26 @@ public class ModuleClassLoader extends ClassLoader {
             linkPackages();
             return loadClassDirect(name);
         }
-        if (bootModuleIndex.containsKey(packageName)) {
+        Module bootModule = bootModuleIndex.get(packageName);
+        if (bootModule == javaBase) {
             if (binaryName.equals("java.util.ServiceLoader")) {
                 // loading services! extra linking required
                 linkUses();
             }
-            // -> BootLoader.loadClass(...)
-            Module module = bootModuleIndex.get(packageName);
-            if (!module.isExported(packageName, module())) {
-                throw new ClassNotFoundException("Cannot load " + name + ": package " + packageName + " not exported from "
-                        + module + " to " + module());
-            }
-            Class<?> result = Class.forName(module, binaryName);
-            if (result != null) {
-                return result;
-            }
-            throw new ClassNotFoundException("Cannot find " + name + " from " + this);
+            return loadBootLayerClass(javaBase, packageName, binaryName, name, module());
         }
         LoadedModule lm = linkPackages().modulesByPackage().get(packageName);
         if (lm == null) {
+            // Check boot/infrastructure layer only after modulesByPackage so explicit dependencies can shadow Util.myLayer;
+            // boot-layer modules omitted by linkTransitive and implicit AUTOMATIC/UNNAMED reads land here.
+            if (bootModule != null) {
+                Module myModule = module();
+                if (!myModule.canRead(bootModule)) {
+                    throw new ClassNotFoundException(
+                            "Cannot load " + name + ": module " + myModule + " does not read " + bootModule);
+                }
+                return loadBootLayerClass(bootModule, packageName, binaryName, name, myModule);
+            }
             throw new ClassNotFoundException(
                     "Class loader for " + this + " does not link against package `" + packageName + "`");
         }
@@ -270,6 +272,19 @@ public class ModuleClassLoader extends ClassLoader {
             resolveClass(loaded);
         }
         return loaded;
+    }
+
+    private Class<?> loadBootLayerClass(Module bootModule, String packageName, String binaryName, String rawName,
+            Module myModule) throws ClassNotFoundException {
+        if (!bootModule.isExported(packageName, myModule)) {
+            throw new ClassNotFoundException("Cannot load " + rawName + ": package " + packageName + " not exported from "
+                    + bootModule + " to " + myModule);
+        }
+        Class<?> result = Class.forName(bootModule, binaryName);
+        if (result != null) {
+            return result;
+        }
+        throw new ClassNotFoundException("Cannot find " + rawName + " from " + this);
     }
 
     /**

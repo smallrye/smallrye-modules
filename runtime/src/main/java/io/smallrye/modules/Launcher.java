@@ -22,7 +22,6 @@ import java.util.stream.Stream;
 
 import io.smallrye.common.constraint.Assert;
 import io.smallrye.common.resource.JarFileResourceLoader;
-import io.smallrye.modules.desc.Dependency;
 import io.smallrye.modules.desc.PackageAccess;
 import io.smallrye.modules.impl.Util;
 
@@ -155,8 +154,14 @@ public final class Launcher implements Runnable {
     }
 
     private void printModuleInfo(final Module module, final Set<Module> visited, final Set<Module> path, final String prefix) {
-        System.out.print(module.getName());
-        module.getDescriptor().rawVersion().ifPresent(v -> System.out.print("@" + v));
+        if (module.isNamed()) {
+            System.out.print(module.getName());
+            module.getDescriptor().rawVersion().ifPresent(v -> System.out.print("@" + v));
+        } else if (module.getClassLoader() instanceof ModuleClassLoader mcl) {
+            System.out.print(mcl.moduleName());
+        } else {
+            System.out.print("<unnamed>");
+        }
         boolean wasVisited = !visited.add(module);
         if (path.add(module)) {
             try {
@@ -164,10 +169,10 @@ public final class Launcher implements Runnable {
                 ClassLoader cl = module.getClassLoader();
                 if (cl instanceof ModuleClassLoader mcl) {
                     System.out.println();
-                    List<Dependency> dependencies = mcl.linkDependencies().dependencies();
+                    List<LoadedDependency> loadedDependencies = mcl.linkDependencies().loadedDependencies();
                     Iterator<LoadedModule> iter = Util.mapped(
-                            Util.filtered(dependencies.iterator(), Dependency::isNonSynthetic),
-                            d -> d.moduleLoader().orElse(mcl.moduleLoader()).loadModule(d.moduleName()));
+                            Util.filtered(loadedDependencies.iterator(), LoadedDependency::isNonSynthetic),
+                            LoadedDependency::loadedModule);
                     if (iter.hasNext()) {
                         if (wasVisited) {
                             return;

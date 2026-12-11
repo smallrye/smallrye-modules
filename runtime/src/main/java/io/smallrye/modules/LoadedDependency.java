@@ -11,4 +11,9 @@ record LoadedDependency(Dependency dependency, LoadedModule loadedModule) {
         Assert.checkNotNullParam("dependency", dependency);
         Assert.checkNotNullParam("loadedModule", loadedModule);
     }
+
+    // used by the module info dumper
+    boolean isNonSynthetic() {
+        return dependency.isNonSynthetic();
+    }
 }

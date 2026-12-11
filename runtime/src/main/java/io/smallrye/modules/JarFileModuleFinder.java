@@ -19,7 +19,7 @@ final class JarFileModuleFinder implements ModuleFinder {
     private final ResourceLoaderOpener opener;
 
     JarFileModuleFinder(final ResourceLoader jarLoader, final String name,
-            final Map<String, Map<String, PackageAccess>> extraAccesses) throws IOException {
+            final Map<String, Map<String, PackageAccess.Set>> extraAccesses) throws IOException {
         this.jarLoader = jarLoader;
         String baseName = name.endsWith(".jar") ? name.substring(0, name.length() - 4) : name;
         descriptor = ModuleDescriptorLoader.basic(extraAccesses).loadDescriptor(Util.autoModuleName(TextIter.of(baseName)),

@@ -106,8 +106,8 @@ public final class DependencyTests {
                 .addPackageAccess("com.foo", PackageAccess.EXPORTED)
                 .addPackageAccess("com.bar", PackageAccess.OPEN)
                 .build();
-        assertEquals(PackageAccess.EXPORTED, dep.packageAccesses().get("com.foo"));
-        assertEquals(PackageAccess.OPEN, dep.packageAccesses().get("com.bar"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), dep.packageAccesses().get("com.foo"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), dep.packageAccesses().get("com.bar"));
     }
 
     @Test
@@ -116,14 +116,15 @@ public final class DependencyTests {
                 .addPackageAccess("com.foo", PackageAccess.EXPORTED)
                 .addPackageAccess("com.foo", PackageAccess.OPEN)
                 .build();
-        // should merge to max
-        assertEquals(PackageAccess.OPEN, dep.packageAccesses().get("com.foo"));
+        assertEquals(PackageAccess.Set.ofAll(), dep.packageAccesses().get("com.foo"));
     }
 
     @Test
     public void builderAddPackageAccessesMap() {
         Dependency dep = Dependency.builder("my.module")
-                .addPackageAccesses(Map.of("com.foo", PackageAccess.EXPORTED, "com.bar", PackageAccess.PRIVATE))
+                .addPackageAccesses(Map.of(
+                        "com.foo", PackageAccess.Set.of(PackageAccess.EXPORTED),
+                        "com.bar", PackageAccess.Set.of()))
                 .build();
         assertEquals(2, dep.packageAccesses().size());
     }
@@ -132,10 +133,10 @@ public final class DependencyTests {
     public void builderSetPackageAccessesReplaces() {
         Dependency dep = Dependency.builder("my.module")
                 .addPackageAccess("com.old", PackageAccess.EXPORTED)
-                .setPackageAccesses(Map.of("com.new_", PackageAccess.OPEN))
+                .setPackageAccesses(Map.of("com.new_", PackageAccess.Set.of(PackageAccess.OPEN)))
                 .build();
         assertNull(dep.packageAccesses().get("com.old"));
-        assertEquals(PackageAccess.OPEN, dep.packageAccesses().get("com.new_"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), dep.packageAccesses().get("com.new_"));
     }
 
     // --- convenience query methods ---
@@ -189,8 +190,8 @@ public final class DependencyTests {
                 .addPackageAccess("com.bar", PackageAccess.OPEN)
                 .build();
         Dependency merged = a.mergedWith(b);
-        assertEquals(PackageAccess.EXPORTED, merged.packageAccesses().get("com.foo"));
-        assertEquals(PackageAccess.OPEN, merged.packageAccesses().get("com.bar"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), merged.packageAccesses().get("com.foo"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), merged.packageAccesses().get("com.bar"));
     }
 
     @Test
@@ -238,9 +239,9 @@ public final class DependencyTests {
         Dependency dep = Dependency.builder("m")
                 .addPackageAccess("com.foo", PackageAccess.EXPORTED)
                 .build();
-        Dependency updated = dep.withAdditionalPackageAccesses(Map.of("com.bar", PackageAccess.OPEN));
-        assertEquals(PackageAccess.EXPORTED, updated.packageAccesses().get("com.foo"));
-        assertEquals(PackageAccess.OPEN, updated.packageAccesses().get("com.bar"));
+        Dependency updated = dep.withAdditionalPackageAccesses(Map.of("com.bar", PackageAccess.Set.of(PackageAccess.OPEN)));
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), updated.packageAccesses().get("com.foo"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), updated.packageAccesses().get("com.bar"));
     }
 
     // --- equals / hashCode ---

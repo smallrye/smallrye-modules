@@ -451,10 +451,6 @@ public class ModuleClassLoader extends ClassLoader {
         if (pkgName.isEmpty() || !linkDefined().packages().containsKey(pkgName)) {
             return resource;
         }
-        if (linkDefined().packages().getOrDefault(pkgName, PackageInfo.PRIVATE).packageAccess()
-                .isAtLeast(PackageAccess.EXPORTED)) {
-            return resource;
-        }
         if (module().isOpen(pkgName, caller.getModule())) {
             return resource;
         }
@@ -792,11 +788,15 @@ public class ModuleClassLoader extends ClassLoader {
                     // not actually used, but for completeness...
                     builder.mainClass(mainClassName);
                 }
+                boolean moduleOpen = linkState.modifiers().contains(ModuleDescriptor.Modifier.OPEN);
                 if (!linkState.modifiers().contains(ModuleDescriptor.Modifier.AUTOMATIC)) {
                     linkState.packages().forEach((name, pkg) -> {
-                        switch (pkg.packageAccess()) {
-                            case EXPORTED -> builder.exports(name);
-                            case OPEN -> builder.opens(name);
+                        PackageAccess.Set access = pkg.packageAccess();
+                        if (access.contains(PackageAccess.EXPORTED)) {
+                            builder.exports(name);
+                        }
+                        if (!moduleOpen && access.contains(PackageAccess.OPEN)) {
+                            builder.opens(name);
                         }
                     });
                     linkState.dependencies().forEach(d -> builder.requires(justStatic, d.moduleName()));
@@ -902,22 +902,25 @@ public class ModuleClassLoader extends ClassLoader {
                 boolean linked = dependency.isLinked();
                 linkTransitive(linkState, dependency.isRead(), linked, lm, modulesByPackage, readVisited, linkedVisited);
                 // link up special package accesses of dependency (only for immediate dependencies)
-                for (Map.Entry<String, PackageAccess> entry : dependency.packageAccesses().entrySet()) {
+                for (Map.Entry<String, PackageAccess.Set> entry : dependency.packageAccesses().entrySet()) {
                     String pn = entry.getKey();
+                    PackageAccess.Set access = entry.getValue();
+                    if (access.isEmpty()) {
+                        continue;
+                    }
                     if (depModule.getPackages().contains(pn)) {
-                        switch (entry.getValue()) {
-                            case EXPORTED -> Access.addExports(depModule, pn, myModule);
-                            case OPEN -> Access.addOpens(depModule, pn, myModule);
-                            case PRIVATE -> {
-                                continue;
-                            }
+                        if (access.contains(PackageAccess.EXPORTED)) {
+                            Access.addExports(depModule, pn, myModule);
+                        }
+                        if (access.contains(PackageAccess.OPEN)) {
+                            Access.addOpens(depModule, pn, myModule);
                         }
                     } else {
                         log.warnf(
                                 "Module %s requested access to package %s in %s, but the package is not present in that module",
                                 moduleName(), pn, dependency.moduleName());
                     }
-                    if (linked) {
+                    if (linked && access.contains(PackageAccess.EXPORTED)) {
                         modulesByPackage.putIfAbsent(pn, lm);
                     }
                 }
@@ -1152,12 +1155,25 @@ public class ModuleClassLoader extends ClassLoader {
                         mab.moduleVersion(moduleVersion);
                         // java.base is always required
                         mab.requires(ModuleDesc.of("java.base"), Set.of(AccessFlag.MANDATED, AccessFlag.SYNTHETIC), null);
-                        // list unqualified exports & opens
+                        boolean moduleOpen = linkNew().modifiers().contains(ModuleDescriptor.Modifier.OPEN);
+                        // list exports & opens
                         linkNew().packages()
                                 .forEach((name, pkg) -> {
-                                    switch (pkg.packageAccess()) {
-                                        case EXPORTED -> mab.exports(PackageDesc.of(name), List.of());
-                                        case OPEN -> mab.opens(PackageDesc.of(name), List.of());
+                                    if (pkg.isExported()) {
+                                        mab.exports(PackageDesc.of(name), List.of());
+                                    } else if (!pkg.exportTargets().isEmpty()) {
+                                        mab.exports(PackageDesc.of(name), List.of(), pkg.exportTargets().stream()
+                                                .map(ModuleDesc::of)
+                                                .toArray(ModuleDesc[]::new));
+                                    }
+                                    if (!moduleOpen) {
+                                        if (pkg.isOpen()) {
+                                            mab.opens(PackageDesc.of(name), List.of());
+                                        } else if (!pkg.openTargets().isEmpty()) {
+                                            mab.opens(PackageDesc.of(name), List.of(), pkg.openTargets().stream()
+                                                    .map(ModuleDesc::of)
+                                                    .toArray(ModuleDesc[]::new));
+                                        }
                                     }
                                 });
                     }));
@@ -1391,7 +1407,7 @@ public class ModuleClassLoader extends ClassLoader {
         if (state.modifiers().containsAny(ModuleDescriptor.Modifier.AUTOMATIC, ModuleDescriptor.Modifier.UNNAMED)) {
             return true;
         }
-        if (info.packageAccess().isAtLeast(PackageAccess.EXPORTED)) {
+        if (info.isExported()) {
             return true;
         }
         return info.exportTargets().contains(toModule.getName());

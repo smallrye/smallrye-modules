@@ -233,7 +233,7 @@ public final class ModuleDescriptorBuilderTests {
                 .filter(d -> d.moduleName().equals("java.base"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.OPEN, jb.packageAccesses().get("java.lang"),
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), jb.packageAccesses().get("java.lang"),
                 "java.base add-opens must not be lost when subsequent dependencies are added");
     }
 
@@ -304,8 +304,8 @@ public final class ModuleDescriptorBuilderTests {
 
     @Test
     public void addPackageMerges() {
-        PackageInfo a = PackageInfo.of(PackageAccess.PRIVATE, Set.of("mod.x"), Set.of());
-        PackageInfo b = PackageInfo.of(PackageAccess.EXPORTED, Set.of(), Set.of());
+        PackageInfo a = PackageInfo.of(PackageAccess.Set.of(), Set.of("mod.x"), Set.of());
+        PackageInfo b = PackageInfo.of(PackageAccess.Set.of(PackageAccess.EXPORTED), Set.of(), Set.of());
         ModuleDescriptor desc = ModuleDescriptor.builder()
                 .setName("m")
                 .addPackage("com.pkg", a)
@@ -313,7 +313,7 @@ public final class ModuleDescriptorBuilderTests {
                 .build();
         PackageInfo merged = desc.packages().get("com.pkg");
         assertNotNull(merged);
-        assertEquals(PackageAccess.EXPORTED, merged.packageAccess());
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), merged.packageAccess());
     }
 
     @Test

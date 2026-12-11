@@ -9,71 +9,52 @@ import org.junit.jupiter.api.Test;
 import io.smallrye.modules.desc.PackageAccess;
 
 /**
- * Tests for the {@link PackageAccess} enum.
+ * Tests for {@link PackageAccess} and {@link PackageAccess.Set}.
  */
 public final class PackageAccessTests {
 
     @Test
     public void valuesListContents() {
-        assertEquals(List.of(PackageAccess.PRIVATE, PackageAccess.EXPORTED, PackageAccess.OPEN), PackageAccess.values);
+        assertEquals(List.of(PackageAccess.EXPORTED, PackageAccess.OPEN), PackageAccess.values);
     }
 
     @Test
-    public void valuesListOrdering() {
-        assertTrue(PackageAccess.PRIVATE.ordinal() < PackageAccess.EXPORTED.ordinal());
-        assertTrue(PackageAccess.EXPORTED.ordinal() < PackageAccess.OPEN.ordinal());
+    public void setFactories() {
+        assertTrue(PackageAccess.Set.of().isEmpty());
+        assertFalse(PackageAccess.Set.of().contains(PackageAccess.EXPORTED));
+        assertFalse(PackageAccess.Set.of().contains(PackageAccess.OPEN));
+
+        PackageAccess.Set exported = PackageAccess.Set.of(PackageAccess.EXPORTED);
+        assertEquals(1, exported.size());
+        assertTrue(exported.contains(PackageAccess.EXPORTED));
+        assertFalse(exported.contains(PackageAccess.OPEN));
+
+        PackageAccess.Set open = PackageAccess.Set.of(PackageAccess.OPEN);
+        assertEquals(1, open.size());
+        assertFalse(open.contains(PackageAccess.EXPORTED));
+        assertTrue(open.contains(PackageAccess.OPEN));
+
+        PackageAccess.Set both = PackageAccess.Set.of(PackageAccess.EXPORTED, PackageAccess.OPEN);
+        assertSame(PackageAccess.Set.ofAll(), both);
+        assertEquals(2, both.size());
+        assertTrue(both.containsAll(PackageAccess.EXPORTED, PackageAccess.OPEN));
     }
 
     @Test
-    public void isAtLeastPrivate() {
-        assertTrue(PackageAccess.PRIVATE.isAtLeast(PackageAccess.PRIVATE));
-        assertFalse(PackageAccess.PRIVATE.isAtLeast(PackageAccess.EXPORTED));
-        assertFalse(PackageAccess.PRIVATE.isAtLeast(PackageAccess.OPEN));
+    public void mergedWithCombinesFlags() {
+        PackageAccess.Set exported = PackageAccess.Set.of(PackageAccess.EXPORTED);
+        PackageAccess.Set open = PackageAccess.Set.of(PackageAccess.OPEN);
+        assertSame(PackageAccess.Set.ofAll(), exported.mergedWith(open));
+        assertSame(PackageAccess.Set.ofAll(), open.mergedWith(exported));
+        assertSame(exported, PackageAccess.Set.of().mergedWith(exported));
+        assertSame(open, open.mergedWith(PackageAccess.Set.of()));
     }
 
     @Test
-    public void isAtLeastExported() {
-        assertTrue(PackageAccess.EXPORTED.isAtLeast(PackageAccess.PRIVATE));
-        assertTrue(PackageAccess.EXPORTED.isAtLeast(PackageAccess.EXPORTED));
-        assertFalse(PackageAccess.EXPORTED.isAtLeast(PackageAccess.OPEN));
-    }
-
-    @Test
-    public void isAtLeastOpen() {
-        assertTrue(PackageAccess.OPEN.isAtLeast(PackageAccess.PRIVATE));
-        assertTrue(PackageAccess.OPEN.isAtLeast(PackageAccess.EXPORTED));
-        assertTrue(PackageAccess.OPEN.isAtLeast(PackageAccess.OPEN));
-    }
-
-    @Test
-    public void minReturnsLesser() {
-        assertEquals(PackageAccess.PRIVATE, PackageAccess.min(PackageAccess.PRIVATE, PackageAccess.EXPORTED));
-        assertEquals(PackageAccess.PRIVATE, PackageAccess.min(PackageAccess.EXPORTED, PackageAccess.PRIVATE));
-        assertEquals(PackageAccess.PRIVATE, PackageAccess.min(PackageAccess.PRIVATE, PackageAccess.OPEN));
-        assertEquals(PackageAccess.EXPORTED, PackageAccess.min(PackageAccess.EXPORTED, PackageAccess.OPEN));
-        assertEquals(PackageAccess.EXPORTED, PackageAccess.min(PackageAccess.OPEN, PackageAccess.EXPORTED));
-    }
-
-    @Test
-    public void minSameReturnsSame() {
-        for (PackageAccess access : PackageAccess.values) {
-            assertEquals(access, PackageAccess.min(access, access));
-        }
-    }
-
-    @Test
-    public void maxReturnsGreater() {
-        assertEquals(PackageAccess.EXPORTED, PackageAccess.max(PackageAccess.PRIVATE, PackageAccess.EXPORTED));
-        assertEquals(PackageAccess.EXPORTED, PackageAccess.max(PackageAccess.EXPORTED, PackageAccess.PRIVATE));
-        assertEquals(PackageAccess.OPEN, PackageAccess.max(PackageAccess.PRIVATE, PackageAccess.OPEN));
-        assertEquals(PackageAccess.OPEN, PackageAccess.max(PackageAccess.EXPORTED, PackageAccess.OPEN));
-        assertEquals(PackageAccess.OPEN, PackageAccess.max(PackageAccess.OPEN, PackageAccess.EXPORTED));
-    }
-
-    @Test
-    public void maxSameReturnsSame() {
-        for (PackageAccess access : PackageAccess.values) {
-            assertEquals(access, PackageAccess.max(access, access));
-        }
+    public void withWithoutXor() {
+        PackageAccess.Set base = PackageAccess.Set.of(PackageAccess.EXPORTED);
+        assertSame(PackageAccess.Set.ofAll(), base.with(PackageAccess.OPEN));
+        assertSame(PackageAccess.Set.of(), base.without(PackageAccess.EXPORTED));
+        assertSame(PackageAccess.Set.of(PackageAccess.OPEN), base.xor(PackageAccess.EXPORTED).xor(PackageAccess.OPEN));
     }
 }

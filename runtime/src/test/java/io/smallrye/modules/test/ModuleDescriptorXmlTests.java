@@ -219,7 +219,7 @@ public final class ModuleDescriptorXmlTests {
                 .filter(d -> d.moduleName().equals("other"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.EXPORTED, dep.packageAccesses().get("com.pkg"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), dep.packageAccesses().get("com.pkg"));
     }
 
     @Test
@@ -237,7 +237,7 @@ public final class ModuleDescriptorXmlTests {
                 .filter(d -> d.moduleName().equals("other"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.OPEN, dep.packageAccesses().get("com.internal"));
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), dep.packageAccesses().get("com.internal"));
     }
 
     @Test
@@ -257,13 +257,12 @@ public final class ModuleDescriptorXmlTests {
                 .filter(d -> d.moduleName().equals("java.base"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.OPEN, jb.packageAccesses().get("java.lang"),
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), jb.packageAccesses().get("java.lang"),
                 "java.base add-opens must not be lost when subsequent dependencies are parsed");
     }
 
     @Test
     public void dependencyWithAddExportsAndOpens() throws IOException {
-        // add-opens should upgrade add-exports
         String xml = """
                 <module xmlns="%s" name="m">
                     <dependencies>
@@ -278,7 +277,7 @@ public final class ModuleDescriptorXmlTests {
                 .filter(d -> d.moduleName().equals("other"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(PackageAccess.OPEN, dep.packageAccesses().get("com.pkg"));
+        assertEquals(PackageAccess.Set.ofAll(), dep.packageAccesses().get("com.pkg"));
     }
 
     // --- packages ---
@@ -308,15 +307,27 @@ public final class ModuleDescriptorXmlTests {
     }
 
     @Test
-    public void openPackage() throws IOException {
+    public void privateOpenPackage() throws IOException {
         String xml = """
                 <module xmlns="%s" name="m">
                     <packages>
-                        <open package="com.reflective"/>
+                        <private package="com.reflective" open="true"/>
                     </packages>
                 </module>""".formatted(NS);
         ModuleDescriptor desc = parseXml(xml);
         assertEquals(PackageInfo.OPEN, desc.packages().get("com.reflective"));
+    }
+
+    @Test
+    public void exportedAndOpenPackage() throws IOException {
+        String xml = """
+                <module xmlns="%s" name="m">
+                    <packages>
+                        <export package="com.api" open="true"/>
+                    </packages>
+                </module>""".formatted(NS);
+        ModuleDescriptor desc = parseXml(xml);
+        assertEquals(PackageInfo.EXPORTED_AND_OPEN, desc.packages().get("com.api"));
     }
 
     @Test
@@ -332,7 +343,24 @@ public final class ModuleDescriptorXmlTests {
         ModuleDescriptor desc = parseXml(xml);
         PackageInfo pi = desc.packages().get("com.internal");
         assertNotNull(pi);
-        assertEquals(PackageAccess.PRIVATE, pi.packageAccess());
+        assertEquals(PackageAccess.Set.of(), pi.packageAccess());
+        assertTrue(pi.exportTargets().contains("friend.module"));
+    }
+
+    @Test
+    public void privateOpenPackageWithExportTo() throws IOException {
+        String xml = """
+                <module xmlns="%s" name="m">
+                    <packages>
+                        <private package="com.internal" open="true">
+                            <export-to module="friend.module"/>
+                        </private>
+                    </packages>
+                </module>""".formatted(NS);
+        ModuleDescriptor desc = parseXml(xml);
+        PackageInfo pi = desc.packages().get("com.internal");
+        assertNotNull(pi);
+        assertEquals(PackageAccess.Set.of(PackageAccess.OPEN), pi.packageAccess());
         assertTrue(pi.exportTargets().contains("friend.module"));
     }
 
@@ -348,7 +376,7 @@ public final class ModuleDescriptorXmlTests {
                 </module>""".formatted(NS);
         ModuleDescriptor desc = parseXml(xml);
         PackageInfo pi = desc.packages().get("com.internal");
-        assertEquals(PackageAccess.PRIVATE, pi.packageAccess());
+        assertEquals(PackageAccess.Set.of(), pi.packageAccess());
         assertTrue(pi.openTargets().contains("friend.module"));
     }
 
@@ -364,7 +392,7 @@ public final class ModuleDescriptorXmlTests {
                 </module>""".formatted(NS);
         ModuleDescriptor desc = parseXml(xml);
         PackageInfo pi = desc.packages().get("com.api");
-        assertEquals(PackageAccess.EXPORTED, pi.packageAccess());
+        assertEquals(PackageAccess.Set.of(PackageAccess.EXPORTED), pi.packageAccess());
         assertTrue(pi.openTargets().contains("test.module"));
     }
 
@@ -434,7 +462,7 @@ public final class ModuleDescriptorXmlTests {
                     <packages>
                         <export package="full.module.api"/>
                         <private package="full.module.impl"/>
-                        <open package="full.module.spi"/>
+                        <export package="full.module.spi" open="true"/>
                     </packages>
                     <uses>
                         <use name="full.module.api.Service"/>
